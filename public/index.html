@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/styles.css">
+<title>cmdc web</title>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="side-head">
+      <div class="logo-mark">C</div>
+      <div class="brand">cmdc<span class="accent">.web</span></div>
+    </div>
+    <button class="host-btn" id="hostBtn" data-i18n-title="switchServer"><span class="hdot ok" id="hostDot"></span><span class="hname" id="hostName" data-i18n="thisPC"></span><span class="hcaret">▾</span></button>
+    <div class="side-search"><input id="sideSearch" data-i18n-placeholder="searchChatsPlaceholder" readonly></div>
+    <div class="side-actions">
+      <button class="new-chat" id="newChatBtn" data-i18n="newChatButton"></button>
+      <button class="proj-add" id="newProjectBtn" data-i18n-title="addProject">📁</button>
+    </div>
+    <div class="side-label" data-i18n="projects"></div>
+    <div id="chatList"></div>
+    <div class="side-foot"><span id="sideFoot"></span><button class="foot-btn" id="langBtn" data-i18n-title="language">EN</button><button class="foot-btn" id="tasteBtn" data-i18n-title="taste">🧠</button><button class="foot-btn" id="themeBtn" data-i18n-title="toggleTheme">🌙</button><button class="foot-btn" id="statsBtn" data-i18n-title="statistics">📊</button><button class="foot-btn" id="notifyBtn" data-i18n-title="notifications">🔔</button><button class="foot-btn" id="settingsBtn" data-i18n-title="serverSettings">⚙</button></div>
+  </aside>
+  <div id="backdrop"></div>
+  <div id="drawerBackdrop"></div>
+
+  <main>
+    <header id="topbar">
+      <button id="menuBtn">☰</button>
+      <div class="tb-title">
+        <div class="tb-name-row">
+          <span id="chatName">cmdc web</span>
+          <button class="rename-btn" id="renameBtn" data-i18n-title="rename" style="display:none">✎</button>
+        </div>
+        <div id="chatMeta" data-i18n="pickAChatOrCreateANewOne"></div>
+      </div>
+      <div class="toolbar">
+        <button class="pill-btn accent" id="modelChip" data-i18n-title="changeModel" style="display:none">model: default</button>
+        <button class="pill-btn" id="effortChip" data-i18n-title="reasoningEffort" style="display:none">effort: default</button>
+        <button class="pill-btn" id="permChip" data-i18n-title="permissionMode" style="display:none">yolo</button>
+        <button class="pill-btn" id="gitBtn" title="Git" style="display:none">⎇ git</button>
+        <button class="pill-btn" id="filesBtn" data-i18n-title="projectFiles" style="display:none">📂</button>
+        <button class="pill-btn" id="exportBtn" data-i18n-title="exportChat" style="display:none">⤓</button>
+        <button class="pill-btn" id="compareBtn" data-i18n-title="compareModels" style="display:none">⚖</button>
+        <button class="pill-btn" id="schedBtn" data-i18n-title="schedule" style="display:none">⏰</button>
+        <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">idle</span></span>
+      </div>
+    </header>
+
+    <div id="planBar" class="hidden"></div>
+    <div id="messages"></div>
+
+    <div id="composerWrap">
+      <div class="composer-shell">
+        <div id="queueRow" class="q-row"></div>
+        <div id="popup" class="popup"></div>
+        <div class="composer" id="composer">
+          <div class="att-row" id="attRow"></div>
+          <div class="composer-main">
+            <button class="icon-btn" id="attachBtn" data-i18n-title="attachAnImageOrFile">📎</button>
+            <input type="file" id="fileInput" multiple hidden>
+            <textarea id="input" rows="1" data-i18n-placeholder="describeATaskForTheAgent"></textarea>
+            <button class="send-btn" id="sendBtn" data-i18n-title="send">➤</button>
+          </div>
+          <div class="composer-foot">
+            <span class="hint" data-i18n="enterSendShiftEnterNewLineFile"></span>
+            <span class="ctx-info" id="ctxInfo"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- git drawer -->
+<div id="gitDrawer" class="drawer">
+  <div class="drawer-head"><span class="dtitle">Git</span><span class="git-branch" id="gitBranch"></span><button id="gitRefresh" data-i18n-title="refresh">⟳</button><button id="gitClose" data-i18n-title="close">✕</button></div>
+  <div class="drawer-body">
+    <div id="gitFiles"></div>
+    <div id="gitDiff" class="git-diff"></div>
+  </div>
+  <div class="drawer-foot">
+    <textarea id="gitMsg" data-i18n-placeholder="commitMessage"></textarea>
+    <div class="row"><button class="btn primary" id="gitCommit" data-i18n="commitAllGitAddA"></button></div>
+  </div>
+</div>
+
+<!-- files drawer -->
+<div id="filesDrawer" class="drawer">
+  <div class="drawer-head"><span class="dtitle" data-i18n="files"></span><span class="git-branch" id="filesPath"></span><button id="filesRefresh" data-i18n-title="refresh">⟳</button><button id="filesClose" data-i18n-title="close">✕</button></div>
+  <div class="drawer-body">
+    <div id="filesList"></div>
+    <div id="filesPreview"></div>
+  </div>
+</div>
+
+<!-- new chat modal -->
+<div class="overlay" id="newModal">
+  <div class="modal">
+    <h3 data-i18n="newChat"></h3>
+    <div class="field">
+      <label data-i18n="project2"></label>
+      <select id="ncProject"></select>
+      <div style="margin-top:6px"><button class="link-btn" id="ncNewProjectLink" data-i18n="addProjectLink"></button></div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label data-i18n="nameOptional"></label>
+        <input id="ncName" data-i18n-placeholder="folderName">
+      </div>
+      <div class="field">
+        <label data-i18n="model"></label>
+        <button type="button" class="picker-btn" id="ncModelBtn" data-i18n="default"></button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label data-i18n="reasoningEffort"></label>
+        <select id="ncEffort">
+          <option value="" data-i18n="default"></option>
+          <option value="off">off</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="max">max</option>
+        </select>
+      </div>
+      <div class="field">
+        <label data-i18n="permissionMode"></label>
+        <select id="ncPerm">
+          <option value="yolo" selected data-i18n="yoloNoApprovals"></option>
+          <option value="accept-edits" data-i18n="acceptEditsAutoEdits"></option>
+          <option value="dont-ask" data-i18n="dontAskDonTAsk"></option>
+          <option value="plan" data-i18n="planPlanOnly"></option>
+          <option value="default" data-i18n="defaultAskAboutEverything"></option>
+        </select>
+      </div>
+    </div>
+    <div class="err-line" id="ncErr"></div>
+    <div class="modal-actions">
+      <button class="btn" id="ncCancel" data-i18n="cancel"></button>
+      <button class="btn primary" id="ncCreate" data-i18n="create"></button>
+    </div>
+  </div>
+</div>
+
+<!-- new project modal -->
+<div class="overlay" id="projModal">
+  <div class="modal">
+    <h3 data-i18n="newProject"></h3>
+    <div class="field">
+      <label data-i18n="projectFolder"></label>
+      <input id="npPath" placeholder="C:\path\to\project">
+      <div class="browser">
+        <div class="browser-bar">
+          <button id="bUp">↑</button>
+          <div class="bpath" id="bPath"></div>
+          <button id="bChoose" data-i18n="chooseThis"></button>
+        </div>
+        <div class="browser-list" id="bList"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="nameOptional"></label>
+      <input id="npName" data-i18n-placeholder="folderName">
+    </div>
+    <div class="err-line" id="npErr"></div>
+    <div class="modal-actions">
+      <button class="btn" id="npCancel" data-i18n="cancel"></button>
+      <button class="btn primary" id="npCreate" data-i18n="add"></button>
+    </div>
+  </div>
+</div>
+
+<!-- hosts modal -->
+<div class="overlay" id="hostsModal">
+  <div class="modal" style="max-width:500px">
+    <h3 data-i18n="servers"></h3>
+    <div id="hostsList" class="choice-list"></div>
+    <div class="host-add">
+      <h4 data-i18n="addServer"></h4>
+      <div class="row">
+        <div class="field"><label data-i18n="name"></label><input id="hName" placeholder="WSL"></div>
+        <div class="field"><label data-i18n="token"></label><input id="hToken" data-i18n-placeholder="fromTheServerSEnv"></div>
+      </div>
+      <div class="field"><label>URL</label><input id="hUrl" placeholder="http://127.0.0.1:8788"></div>
+      <div class="err-line" id="hErr"></div>
+      <div class="modal-actions"><button class="btn primary" id="hAdd" data-i18n="testAndAdd"></button></div>
+    </div>
+    <div class="modal-actions"><button class="btn" id="hostsClose" data-i18n="close"></button></div>
+  </div>
+</div>
+
+<!-- schedule modal -->
+<div class="overlay" id="schedModal">
+  <div class="modal" style="max-width:560px">
+    <div class="set-head"><h3 data-i18n="scheduledPromptsInThisChat"></h3><button class="btn" id="schedClose" data-i18n="close"></button></div>
+    <div id="schedList" class="choice-list"></div>
+    <div class="set-form" style="margin-top:12px">
+      <div class="set-h" data-i18n="add"></div>
+      <div class="field"><label data-i18n="prompt"></label><textarea id="schText" rows="2" style="width:100%;background:var(--bg-3);border:1px solid var(--line-2);color:var(--txt);border-radius:10px;padding:8px 10px;font:inherit;outline:none"></textarea></div>
+      <div class="row">
+        <div class="field"><label data-i18n="everyNMinutes"></label><input id="schMin" type="number" min="1" value="60"></div>
+        <div class="field"><label data-i18n="quickPresets"></label><select id="schPreset"><option value="" data-i18n="select"></option><option value="15" data-i18n="k15Min"></option><option value="60" data-i18n="k1Hour"></option><option value="360" data-i18n="k6Hours"></option><option value="720" data-i18n="k12Hours"></option><option value="1440" data-i18n="k24Hours"></option></select></div>
+      </div>
+      <div class="modal-actions" style="margin-top:2px"><button class="btn primary" id="schAdd" data-i18n="addSchedule"></button></div>
+    </div>
+  </div>
+</div>
+
+<!-- compare modal -->
+<div class="overlay" id="compareModal">
+  <div class="modal" style="max-width:980px">
+    <div class="set-head"><h3 data-i18n="compareModels"></h3><button class="btn" id="cmpClose" data-i18n="close"></button></div>
+    <div class="field"><label data-i18n="project2"></label><div id="cmpProject" class="cmp-proj"></div></div>
+    <div class="field"><label data-i18n="prompt"></label><textarea id="cmpPrompt" class="cmp-prompt" rows="3" data-i18n-placeholder="whatShouldTheModelsAnswer"></textarea></div>
+    <div class="row">
+      <div class="field"><label data-i18n="model1"></label><button type="button" class="picker-btn" id="cmpModel1Btn" data-i18n="default"></button></div>
+      <div class="field"><label data-i18n="model22"></label><button type="button" class="picker-btn" id="cmpModel2Btn" data-i18n="default"></button></div>
+    </div>
+    <div class="modal-actions" style="margin-top:0"><button class="btn primary" id="cmpRun" data-i18n="run"></button></div>
+    <div class="cmp-grid" id="cmpGrid"></div>
+  </div>
+</div>
+
+<!-- search modal -->
+<div class="overlay" id="searchModal">
+  <div class="modal" style="max-width:640px">
+    <input id="searchQ" class="search" data-i18n-placeholder="searchChatTitlesAndMessages" autocomplete="off">
+    <div id="searchRes" style="margin-top:10px;max-height:56vh;overflow-y:auto"></div>
+  </div>
+</div>
+
+<!-- context modal -->
+<div class="overlay" id="ctxModal">
+  <div class="modal" style="max-width:480px">
+    <div class="set-head"><h3 data-i18n="contextAndCost"></h3><button class="btn" id="ctxClose" data-i18n="close"></button></div>
+    <div id="ctxBody"></div>
+  </div>
+</div>
+
+<!-- stats modal -->
+<div class="overlay" id="statsModal">
+  <div class="modal" style="max-width:720px">
+    <div class="set-head"><h3><span data-i18n="statistics"></span> <span id="statsHostName" class="muted"></span></h3><button class="btn" id="statsClose" data-i18n="close"></button></div>
+    <div id="statsBody"></div>
+  </div>
+</div>
+
+<!-- taste modal -->
+<div class="overlay" id="tasteModal">
+  <div class="modal" style="max-width:720px">
+    <div class="set-head"><h3><span data-i18n="taste"></span> <span class="muted" data-i18n="whatTheAgentRemembersAboutYour"></span></h3><button class="btn" id="tasteClose" data-i18n="close"></button></div>
+    <div id="tasteBody"></div>
+  </div>
+</div>
+
+<!-- settings modal -->
+<div class="overlay" id="settingsModal">
+  <div class="modal" style="max-width:780px">
+    <div class="set-head"><h3><span data-i18n="serverSettings"></span> <span id="setHostName" class="muted"></span></h3><button class="btn" id="setClose" data-i18n="close"></button></div>
+    <div class="set-tabs" id="setTabs">
+      <button data-tab="overview" data-i18n="overview"></button>
+      <button data-tab="mcp">MCP</button>
+      <button data-tab="skills" data-i18n="skills"></button>
+      <button data-tab="mods" data-i18n="mods"></button>
+      <button data-tab="taste">Taste</button>
+      <button data-tab="providers" data-i18n="providers"></button>
+      <button data-tab="cloud">Cloud</button>
+      <button data-tab="safety" data-i18n="safety"></button>
+    </div>
+    <div id="setBody"></div>
+  </div>
+</div>
+
+<!-- plan history modal -->
+<div class="overlay" id="planHistModal">
+  <div class="modal" style="max-width:560px">
+    <h3 data-i18n="planHistory"></h3>
+    <div id="planHistList"></div>
+    <div class="modal-actions"><button class="btn" id="planHistClose" data-i18n="close"></button></div>
+  </div>
+</div>
+
+<!-- sessions modal -->
+<div class="overlay" id="sessionsModal">
+  <div class="modal" style="max-width:580px">
+    <h3 id="sessionsTitle" data-i18n="cmdcSessions"></h3>
+    <div id="sessionsList" class="choice-list"></div>
+    <div class="modal-actions">
+      <button class="btn" id="sessionsRefresh" data-i18n="refresh"></button>
+      <button class="btn" id="sessionsClose" data-i18n="close"></button>
+    </div>
+  </div>
+</div>
+
+<!-- model picker modal -->
+<div class="overlay" id="modelModal">
+  <div class="modal" style="max-width:580px">
+    <h3 id="modelTitle" data-i18n="model"></h3>
+    <input id="modelSearch" class="search" data-i18n-placeholder="searchByNameSlugProviderOr" autocomplete="off">
+    <div class="mfilter" id="modelFilterBar">
+      <button class="mfilt" data-mf="vision">🖼 Vision</button>
+      <button class="mfilt" data-mf="free" data-i18n="free2"></button>
+      <button class="mfilt" data-mf="reasoning" data-i18n="withEffort"></button>
+      <button class="mfilt" data-mf="zdr">ZDR</button>
+      <select id="mfProvider" class="mfsel" data-i18n-title="provider"></select>
+      <select id="mfSort" class="mfsel" data-i18n-title="sort">
+        <option value="default" data-i18n="default3"></option>
+        <option value="price-asc" data-i18n="price"></option>
+        <option value="ctx-desc" data-i18n="context2"></option>
+        <option value="name-asc" data-i18n="nameAZ"></option>
+      </select>
+    </div>
+    <div id="modelCount" class="mcount"></div>
+    <div id="modelList" class="mslist" style="margin-top:6px"></div>
+    <div class="modal-actions">
+      <button class="btn" id="modelRefresh" data-i18n="refreshWithIcon"></button>
+      <button class="btn" id="modelDefault" data-i18n="resetToDefault"></button>
+      <button class="btn" id="modelCancel" data-i18n="cancel"></button>
+    </div>
+  </div>
+</div>
+
+<!-- choice modal (effort / permission mode) -->
+<div class="overlay" id="choiceModal">
+  <div class="modal" style="max-width:420px">
+    <h3 id="choiceTitle" data-i18n="choose"></h3>
+    <div class="choice-list" id="choiceList"></div>
+    <div class="modal-actions">
+      <button class="btn" id="choiceCancel" data-i18n="cancel"></button>
+    </div>
+  </div>
+</div>
+
+<!-- auth modal -->
+<div class="overlay" id="authModal">
+  <div class="modal" style="max-width:420px">
+    <h3 data-i18n="accessTokenRequired"></h3>
+    <div class="field">
+      <label data-i18n="tokenFromCmdcWebEnvOrEnvNextToThe"></label>
+      <input id="authToken" autocomplete="off">
+    </div>
+    <div class="err-line" id="authErr"></div>
+    <div class="modal-actions">
+      <button class="btn primary" id="authSave" data-i18n="signIn"></button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- lightbox -->
+<div class="overlay" id="lightbox">
+  <div class="lightbox-inner">
+    <img id="lightboxImg" alt="">
+    <div class="lightbox-bar"><span class="cap" id="lightboxCap"></span>
+      <a class="btn" id="lightboxOpen" target="_blank" rel="noopener" data-i18n="openInNewTab"></a>
+      <button class="btn" id="lightboxClose" data-i18n="close"></button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

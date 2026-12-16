@@ -1,0 +1,39 @@
+{
+  "name": "cmdc-web",
+  "version": "1.0.0",
+  "description": "Web UI for Command Code (cmdc): ACP chat sessions, projects, multi-host, diff view, git, stats, settings, taste, schedules",
+  "homepage": "https://github.com/makhammadzhanov/cmdc-web#readme",
+  "bugs": {
+    "url": "https://github.com/makhammadzhanov/cmdc-web/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/makhammadzhanov/cmdc-web.git"
+  },
+  "type": "module",
+  "bin": {
+    "cmdc-web": "bin/cmdc-web.mjs"
+  },
+  "files": [
+    "bin/",
+    "server.mjs",
+    "public/",
+    ".env.example",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "keywords": [
+    "command-code",
+    "cmdc",
+    "acp",
+    "web-ui",
+    "coding-agent",
+    "ai"
+  ],
+  "license": "MIT"
+}
