@@ -892,8 +892,16 @@ async function loadChatOptions(id) {
   try {
     const j = await api(hp('/chats/' + id + '/options'));
     if (id !== currentChatId) return;
-    const eff = (j.configOptions || []).find((c) => c.id === 'effort');
-    if (eff && Array.isArray(eff.options) && eff.options.length) effortChoices = eff.options.map((o) => o.value);
+    const cfg = Array.isArray(j.configOptions) ? j.configOptions : [];
+    if (cfg.length) {
+      const eff = cfg.find((c) => c.id === 'effort');
+      effortChoices = eff && Array.isArray(eff.options) ? eff.options.map((o) => o.value).filter((v) => v && v !== 'default') : [];
+    }
+    if (meta && Object.prototype.hasOwnProperty.call(j, 'effort') && (meta.effort || null) !== (j.effort || null)) {
+      meta.effort = j.effort || undefined;
+      updateHeader();
+      const c = chats.find((x) => x.id === meta.id); if (c) c.effort = meta.effort;
+    }
     if (Array.isArray(j.commands) && j.commands.length) sessionCommands = j.commands;
     if (j.usage) ctxUsage = j.usage;
     if (j.plan && !planEntries) { planEntries = j.plan; pushPlanSnapshot(planEntries, Date.now()); }

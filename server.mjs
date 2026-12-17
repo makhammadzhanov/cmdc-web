@@ -491,6 +491,31 @@ function loadModels(force = false) {
   return data;
 }
 
+function configEffortValues(configOptions) {
+  if (!Array.isArray(configOptions) || !configOptions.length) return null;
+  const opt = configOptions.find((c) => c && c.id === 'effort');
+  if (!opt) return [];
+  const vals = Array.isArray(opt.options) ? opt.options.map((o) => (o && o.value != null ? String(o.value) : '')).filter(Boolean)
+    : (Array.isArray(opt.values) ? opt.values.map(String) : []);
+  return vals;
+}
+
+function modelEffortValues(modelId) {
+  const id = String(modelId || '').trim() || defaultModel() || '';
+  if (!id) return null;
+  try {
+    const cached = modelsCache.data && Array.isArray(modelsCache.data.models) ? modelsCache.data.models : null;
+    if (cached) {
+      const found = cached.find((m) => String(m.id || '').toLowerCase() === id.toLowerCase());
+      if (found) return Array.isArray(found.reasoningEfforts) ? found.reasoningEfforts.map(String) : [];
+    }
+    const catalog = loadCatalogMeta();
+    const meta = catalog.get(id.toLowerCase()) || catalog.get(id.split('/').pop().toLowerCase());
+    if (meta) return Array.isArray(meta.reasoningEfforts) ? meta.reasoningEfforts.map(String) : [];
+  } catch {}
+  return null;
+}
+
 // --- ACP client (one process per project directory) ---
 const MODE_MAP = { yolo: 'bypass', 'accept-edits': 'auto-accept', 'dont-ask': 'dont-ask', plan: 'plan', default: 'default' };
 const MODE_REVERSE = { bypass: 'yolo', 'auto-accept': 'accept-edits', 'dont-ask': 'dont-ask', plan: 'plan', default: 'default' };
@@ -855,12 +880,27 @@ async function applySettings(meta, sessionId, client, warnings) {
     await client.call('session/set_mode', { sessionId, modeId: MODE_MAP[meta.permissionMode || 'default'] || 'default' });
   } catch (e) { warningsList.push('mode: ' + e.message); }
   if (meta.model) {
-    try { await client.call('session/set_config_option', { sessionId, configId: 'model', value: meta.model }); }
-    catch (e) { warningsList.push('model: ' + e.message); }
+    try {
+      const rModel = await client.call('session/set_config_option', { sessionId, configId: 'model', value: meta.model });
+      const entry = sessionsById.get(sessionId);
+      if (entry && rModel && Array.isArray(rModel.configOptions) && rModel.configOptions.length) entry.configOptions = rModel.configOptions;
+    } catch (e) { warningsList.push('model: ' + e.message); }
   }
   if (meta.effort) {
-    try { await client.call('session/set_config_option', { sessionId, configId: 'effort', value: meta.effort }); }
-    catch (e) { warningsList.push('effort: ' + e.message); }
+    const entry = sessionsById.get(sessionId);
+    const allowed = configEffortValues(entry && entry.configOptions) || modelEffortValues(meta.model);
+    if (Array.isArray(allowed) && !allowed.includes(meta.effort)) {
+      meta.effort = undefined;
+      try { saveMeta(meta); } catch {}
+    } else {
+      try { await client.call('session/set_config_option', { sessionId, configId: 'effort', value: meta.effort }); }
+      catch (e) {
+        if (/Unknown effort/i.test(e.message || '')) {
+          meta.effort = undefined;
+          try { saveMeta(meta); } catch {}
+        } else warningsList.push('effort: ' + e.message);
+      }
+    }
   }
   return warningsList;
 }
@@ -1740,16 +1780,27 @@ const server = http.createServer(async (req, res) => {
         if (body.permissionMode !== undefined && ['yolo', 'accept-edits', 'dont-ask', 'plan', 'default'].includes(body.permissionMode)) updated.permissionMode = body.permissionMode;
 
         const entry = updated.acpSessionId ? sessionsById.get(updated.acpSessionId) : null;
-        if (entry && entry.client && entry.client.isAlive() && wantsLive) {
-          const sid = updated.acpSessionId;
-          const c = entry.client;
-          if (body.model !== undefined) {
+        const liveEntry = entry && entry.client && entry.client.isAlive() ? entry : null;
+        let modelConfigOptions = null;
+        if (body.model !== undefined) {
+          if (liveEntry && wantsLive) {
             const val = updated.model || defaultModel();
             if (val) {
-              try { await c.call('session/set_config_option', { sessionId: sid, configId: 'model', value: val }); }
-              catch (e) { return json(res, 400, { error: e.message }); }
+              try {
+                const rModel = await liveEntry.client.call('session/set_config_option', { sessionId: updated.acpSessionId, configId: 'model', value: val });
+                if (rModel && Array.isArray(rModel.configOptions) && rModel.configOptions.length) {
+                  liveEntry.configOptions = rModel.configOptions;
+                  modelConfigOptions = rModel.configOptions;
+                }
+              } catch (e) { return json(res, 400, { error: e.message }); }
             }
           }
+          const allowed = modelConfigOptions ? configEffortValues(modelConfigOptions) : modelEffortValues(updated.model);
+          if (updated.effort && Array.isArray(allowed) && !allowed.includes(updated.effort)) updated.effort = undefined;
+        }
+        if (liveEntry && wantsLive) {
+          const sid = updated.acpSessionId;
+          const c = liveEntry.client;
           if (body.effort !== undefined) {
             let val = updated.effort;
             if (!val) {
@@ -1761,7 +1812,11 @@ const server = http.createServer(async (req, res) => {
             }
             if (val) {
               try { await c.call('session/set_config_option', { sessionId: sid, configId: 'effort', value: val }); }
-              catch (e) { return json(res, 400, { error: e.message }); }
+              catch (e) {
+                if (/Unknown effort/i.test(e.message || '')) {
+                  updated.effort = undefined;
+                } else return json(res, 400, { error: e.message });
+              }
             }
           }
           if (body.permissionMode !== undefined) {
@@ -1814,6 +1869,7 @@ const server = http.createServer(async (req, res) => {
             plan: e.plan || null,
             usage: e.usage || null,
             title: e.title || null,
+            effort: meta.effort || null,
           });
         } catch (e) {
           return json(res, 200, { configOptions: [], commands: [], error: e.message || String(e) });
