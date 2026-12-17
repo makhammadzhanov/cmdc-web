@@ -1,0 +1,28 @@
+name: Release to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: npm dist-tag for the staged version
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Run tests
+        run: npm test
+      - name: Stage package for npm
+        run: npm stage publish --provenance --access public --tag "${{ inputs.tag }}"
