@@ -1411,6 +1411,26 @@ composer.addEventListener('drop', (e) => {
 // ---------- model picker ----------
 let modelPickTarget = null; // 'chat' | 'new'
 let ncModelValue = '';
+const FAVORITES_KEY = 'cmdc_favorite_models';
+const RECENT_KEY = 'cmdc_recent_models';
+function readModelIdList(key) {
+  try { const a = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x) : []; } catch { return []; }
+}
+function favoriteModels() { return readModelIdList(FAVORITES_KEY); }
+function recentModels() { return readModelIdList(RECENT_KEY); }
+function toggleFavoriteModel(id) {
+  if (!id) return;
+  const arr = favoriteModels();
+  const i = arr.findIndex((x) => x.toLowerCase() === id.toLowerCase());
+  if (i >= 0) arr.splice(i, 1); else arr.unshift(id);
+  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(arr.slice(0, 60))); } catch {}
+}
+function rememberRecentModel(id) {
+  if (!id) return;
+  const arr = recentModels().filter((x) => x.toLowerCase() !== id.toLowerCase());
+  arr.unshift(id);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(arr.slice(0, 10))); } catch {}
+}
 
 async function getModels(force) {
   if (!modelsData || force) modelsData = await api('/api/models' + (force ? '?refresh=1' : ''));
@@ -1478,7 +1498,7 @@ function fmtPrice(n) {
   if (a < 0.01) return a.toFixed(3);
   return a.toFixed(2).replace(/\.?0+$/, '');
 }
-function modelItemHtml(m, cur) {
+function modelItemHtml(m, cur, favSet) {
   const parts = [];
   if (m.contextLength) parts.push('ctx ' + fmtCtx(m.contextLength));
   if (m.maxOutputTokens) parts.push('out ≤ ' + fmtCtx(m.maxOutputTokens));
@@ -1491,8 +1511,10 @@ function modelItemHtml(m, cur) {
   if (m.minimumPlan) parts.push(t('plan2') + m.minimumPlan);
   if (m.zdr) parts.push('ZDR');
   const tip = [m.name, m.id, m.desc, m.pricing ? (t('input') + fmtPrice(m.pricing.inputCost) + t('output') + fmtPrice(m.pricing.outputCost) + t('cacheRead') + fmtPrice(m.pricing.cacheReadCost) + (m.pricing.cacheWriteCost != null ? t('cacheWrite') + fmtPrice(m.pricing.cacheWriteCost) : '') + t('per1MTokens')) : '', m.notice].filter(Boolean).join('\n');
+  const isFav = !!(favSet && favSet.has(String(m.id || '').toLowerCase()));
+  const favBtn = m.id ? '<button type="button" class="mfav' + (isFav ? ' on' : '') + '" data-mfav="' + esc(m.id) + '" title="' + esc(isFav ? t('removeFromFavorites') : t('addToFavorites')) + '">' + (isFav ? '★' : '☆') + '</button>' : '';
   return '<div class="mitem' + (m.id === cur ? ' sel' : '') + '" data-id="' + esc(m.id) + '" title="' + esc(tip) + '">' +
-    '<div class="mid-row"><span class="mname">' + esc(m.name || shortModel(m.id)) + '</span><span class="mslug">' + esc(m.id) + '</span>' + (m.badge ? '<span class="mbadge">' + esc(m.badge) + '</span>' : '') + '</div>' +
+    '<div class="mid-row"><span class="mname">' + esc(m.name || shortModel(m.id)) + '</span><span class="mslug">' + esc(m.id) + '</span>' + (m.badge ? '<span class="mbadge">' + esc(m.badge) + '</span>' : '') + favBtn + '</div>' +
     '<div class="mdesc">' + esc(m.desc || '') + '</div>' +
     (parts.length ? '<div class="mmeta">' + parts.map((p) => '<span>' + esc(p) + '</span>').join('') + '</div>' : '') +
     (m.notice ? '<div class="mnotice">ℹ ' + esc(m.notice) + '</div>' : '') +
@@ -1540,10 +1562,23 @@ function renderModelList(q) {
   const cur = modelPickTarget === 'chat' ? (meta && meta.model) : (modelPickTarget === 'cmp1' ? cmpModel[0] : (modelPickTarget === 'cmp2' ? cmpModel[1] : ncModelValue));
   const query = q.trim().toLowerCase();
   const anyFilter = modelFilters.vision || modelFilters.free || modelFilters.reasoning || modelFilters.zdr || modelFilters.provider || modelFilters.sort !== 'default';
+  const favIdList = favoriteModels();
+  const favSet = new Set(favIdList.map((id) => id.toLowerCase()));
   let html = '';
   if (!query && !anyFilter && modelsData.defaultModel) {
     const def = modelsData.models.find((x) => x.id === modelsData.defaultModel);
     html += '<div class="mitem' + (cur ? '' : ' sel') + '" data-id=""><div class="mid-row"><span class="mname">' + t('default2') + esc(def ? def.name : modelsData.defaultModel) + '</span><span class="mslug">' + esc(modelsData.defaultModel) + '</span></div><div class="mdesc">' + t('modelFromTheCmdcConfig') + '</div></div>';
+  }
+  if (!query && !anyFilter) {
+    const byId = new Map(modelsData.models.map((m) => [String(m.id).toLowerCase(), m]));
+    const favModels = favIdList.map((id) => byId.get(id.toLowerCase())).filter(Boolean);
+    if (favModels.length) {
+      html += '<div class="mgroup pinned">' + esc(t('favoritesSection')) + '</div>' + favModels.map((m) => modelItemHtml(m, cur, favSet)).join('');
+    }
+    const recent = recentModels().map((id) => byId.get(id.toLowerCase())).filter(Boolean).filter((m) => !favSet.has(String(m.id).toLowerCase()));
+    if (recent.length) {
+      html += '<div class="mgroup pinned">' + esc(t('recentSection')) + '</div>' + recent.map((m) => modelItemHtml(m, cur, favSet)).join('');
+    }
   }
   let list = modelsData.models.filter((m) => {
     if (!modelPassesFilters(m)) return false;
@@ -1557,7 +1592,7 @@ function renderModelList(q) {
   let count = 0;
   for (const m of list) {
     if (m.group !== group) { group = m.group; html += '<div class="mgroup">' + esc(group) + '</div>'; }
-    html += modelItemHtml(m, cur);
+    html += modelItemHtml(m, cur, favSet);
     count++;
   }
   if (!count) html += '<div class="mempty">' + t('nothingFoundTryResettingFilters') + '</div>';
@@ -1567,6 +1602,7 @@ function renderModelList(q) {
 }
 
 async function pickModel(id) {
+  if (id) rememberRecentModel(id);
   $('#modelModal').classList.remove('show');
   if (modelPickTarget === 'new') { ncModelValue = id; updateNcModelBtn(); return; }
   if (modelPickTarget === 'cmp1') { cmpModel[0] = id; updateCmpButtons(); return; }
@@ -1575,7 +1611,17 @@ async function pickModel(id) {
 }
 
 $('#modelSearch').addEventListener('input', (e) => renderModelList(e.target.value));
-$('#modelList').addEventListener('click', (e) => { const it = e.target.closest('.mitem'); if (it) pickModel(it.dataset.id || ''); });
+$('#modelList').addEventListener('click', (e) => {
+  const fav = e.target.closest('[data-mfav]');
+  if (fav) {
+    e.stopPropagation();
+    toggleFavoriteModel(fav.dataset.mfav || '');
+    renderModelList($('#modelSearch').value || '');
+    return;
+  }
+  const it = e.target.closest('.mitem');
+  if (it) pickModel(it.dataset.id || '');
+});
 $('#modelCancel').onclick = () => $('#modelModal').classList.remove('show');
 $('#modelModal').addEventListener('click', (e) => { if (e.target.id === 'modelModal') $('#modelModal').classList.remove('show'); });
 $('#modelDefault').onclick = () => pickModel('');
