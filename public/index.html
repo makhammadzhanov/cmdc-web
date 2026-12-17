@@ -49,9 +49,18 @@
         <button class="pill-btn" id="exportBtn" data-i18n-title="exportChat" style="display:none">⤓</button>
         <button class="pill-btn" id="compareBtn" data-i18n-title="compareModels" style="display:none">⚖</button>
         <button class="pill-btn" id="schedBtn" data-i18n-title="schedule" style="display:none">⏰</button>
+        <button class="pill-btn" id="chatSearchBtn" data-i18n-title="searchInChat" style="display:none">🔍</button>
         <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">idle</span></span>
       </div>
     </header>
+
+    <div id="chatFindBar" class="chat-find hidden">
+      <input id="chatFindInput" type="text" data-i18n-placeholder="findPlaceholder" autocomplete="off" spellcheck="false">
+      <span id="chatFindCount" class="find-count"></span>
+      <button type="button" class="find-btn" id="chatFindPrev" data-i18n-title="findPrev">↑</button>
+      <button type="button" class="find-btn" id="chatFindNext" data-i18n-title="findNext">↓</button>
+      <button type="button" class="find-btn" id="chatFindClose" data-i18n-title="close">✕</button>
+    </div>
 
     <div id="planBar" class="hidden"></div>
     <div id="messages"></div>

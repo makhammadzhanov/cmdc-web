@@ -71,6 +71,9 @@ let lastFileQuery = '';
 let watcherTimer = null;
 let sidebarSig = '';
 let lastChatSnap = {};
+let findQuery = '';
+let findHits = [];
+let findIndex = -1;
 
 // ---------- notification helpers ----------
 function seenMap() { try { return JSON.parse(localStorage.getItem('cmdc_seen') || '{}'); } catch { return {}; } }
@@ -671,6 +674,7 @@ function render() {
   txt.textContent = running ? t('working') : (currentChatId ? t('ready') : 'idle');
   updateTitle();
   if (nearBottom) box.scrollTop = box.scrollHeight;
+  if (!$('#chatFindBar').classList.contains('hidden')) refreshChatFind(true);
 }
 
 function scheduleRender() {
@@ -715,6 +719,126 @@ $('#messages').addEventListener('click', async (e) => {
     m.blocks[bi].open = !m.blocks[bi].open;
     scheduleRender();
   }
+});
+
+// ---------- in-chat search ----------
+function clearFindHighlights() {
+  const box = $('#messages');
+  if (!box) return;
+  const marks = [...box.querySelectorAll('mark.find-hit')];
+  if (!marks.length) { findHits = []; findIndex = -1; return; }
+  const parents = new Set();
+  for (const mark of marks) {
+    const parent = mark.parentNode;
+    if (!parent) continue;
+    parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+    parents.add(parent);
+  }
+  for (const parent of parents) parent.normalize();
+  findHits = [];
+  findIndex = -1;
+}
+function updateFindCounter() {
+  const countEl = $('#chatFindCount');
+  const prev = $('#chatFindPrev');
+  const next = $('#chatFindNext');
+  if (!countEl) return;
+  if (!findQuery.trim()) { countEl.textContent = ''; if (prev) prev.disabled = true; if (next) next.disabled = true; return; }
+  if (!findHits.length) { countEl.textContent = t('findNoResults'); if (prev) prev.disabled = true; if (next) next.disabled = true; return; }
+  countEl.textContent = t('findCounter', { current: findIndex + 1, total: findHits.length });
+  if (prev) prev.disabled = findHits.length < 2;
+  if (next) next.disabled = findHits.length < 2;
+}
+function markCurrentChatHit(scroll) {
+  for (const m of findHits) m.classList.remove('current');
+  const hit = findHits[findIndex];
+  if (!hit) return;
+  hit.classList.add('current');
+  if (scroll) hit.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function refreshChatFind(keepIndex) {
+  const prevIndex = findIndex;
+  clearFindHighlights();
+  const query = findQuery.trim();
+  if (!query) { updateFindCounter(); return; }
+  const box = $('#messages');
+  const lowerQuery = query.toLocaleLowerCase();
+  const acceptNode = (node) => {
+    const p = node.parentElement;
+    if (!p) return NodeFilter.FILTER_REJECT;
+    if (p.closest('button, .msg-foot, mark.find-hit')) return NodeFilter.FILTER_REJECT;
+    const det = p.closest('details');
+    if (det && !det.open) return NodeFilter.FILTER_REJECT;
+    return (node.nodeValue || '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+  };
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, { acceptNode });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.nodeValue || '';
+    const lowerText = text.toLocaleLowerCase();
+    let idx = lowerText.indexOf(lowerQuery);
+    if (idx < 0) continue;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    while (idx >= 0) {
+      if (idx > last) frag.appendChild(document.createTextNode(text.slice(last, idx)));
+      const mark = document.createElement('mark');
+      mark.className = 'find-hit';
+      mark.textContent = text.slice(idx, idx + query.length);
+      frag.appendChild(mark);
+      findHits.push(mark);
+      last = idx + query.length;
+      idx = lowerText.indexOf(lowerQuery, last);
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+  if (findHits.length) {
+    findIndex = keepIndex && prevIndex >= 0 ? Math.min(prevIndex, findHits.length - 1) : 0;
+    markCurrentChatHit(!keepIndex);
+  }
+  updateFindCounter();
+}
+function stepChatFind(delta) {
+  if (!findHits.length) return;
+  findIndex = (findIndex + delta + findHits.length) % findHits.length;
+  markCurrentChatHit(true);
+  updateFindCounter();
+}
+function openChatFind() {
+  if (!currentChatId) return;
+  const bar = $('#chatFindBar');
+  const input = $('#chatFindInput');
+  bar.classList.remove('hidden');
+  const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+  if (sel && sel.length <= 200 && !input.value.trim()) input.value = sel;
+  findQuery = input.value || '';
+  input.focus();
+  input.select();
+  refreshChatFind(false);
+}
+function closeChatFind() {
+  const bar = $('#chatFindBar');
+  if (!bar || bar.classList.contains('hidden')) return;
+  bar.classList.add('hidden');
+  const input = $('#chatFindInput');
+  if (input) input.value = '';
+  findQuery = '';
+  clearFindHighlights();
+  updateFindCounter();
+}
+$('#chatSearchBtn').onclick = openChatFind;
+$('#chatFindClose').onclick = closeChatFind;
+$('#chatFindPrev').onclick = () => stepChatFind(-1);
+$('#chatFindNext').onclick = () => stepChatFind(1);
+$('#chatFindInput').addEventListener('input', (e) => {
+  findQuery = e.target.value;
+  refreshChatFind(false);
+});
+$('#chatFindInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); stepChatFind(e.shiftKey ? -1 : 1); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChatFind(); }
 });
 
 // ---------- sidebar ----------
@@ -860,6 +984,7 @@ async function fetchChat(since, host = currentHost, chatId = currentChatId) {
 async function openChat(id) {
   if (!id) return;
   stopPoll();
+  closeChatFind();
   currentChatId = id;
   meta = null; msgs = []; running = false; streaming = false; total = 0;
   sessionCommands = []; ctxUsage = null; planEntries = null; planHistory = []; planEdits = {}; pendingAttachments = [];
@@ -938,6 +1063,7 @@ function updateHeader() {
   $('#exportBtn').style.display = noChat ? 'none' : '';
   $('#compareBtn').style.display = noChat ? 'none' : '';
   $('#schedBtn').style.display = noChat ? 'none' : '';
+  $('#chatSearchBtn').style.display = noChat ? 'none' : '';
   $('#renameBtn').style.display = noChat ? 'none' : '';
   if (!meta) {
     $('#chatName').textContent = 'cmdc web';
@@ -1786,7 +1912,8 @@ $('#searchRes').addEventListener('click', (e) => {
 $('#searchQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#searchModal').classList.remove('show'); if (e.key === 'Enter') { const first = $('#searchRes .sres'); if (first) { $('#searchModal').classList.remove('show'); openChat(first.dataset.schat); } } });
 
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && currentChatId) { e.preventDefault(); openChatFind(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewChatModal(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); inputEl.focus(); }
   else if (e.key === 'Escape') {
@@ -1795,6 +1922,7 @@ document.addEventListener('keydown', (e) => {
     else if ($('#gitDrawer').classList.contains('open') || $('#filesDrawer').classList.contains('open')) {
       $('#gitDrawer').classList.remove('open'); $('#filesDrawer').classList.remove('open'); $('#drawerBackdrop').classList.remove('show');
     }
+    else if (!$('#chatFindBar').classList.contains('hidden')) closeChatFind();
   }
 });
 
