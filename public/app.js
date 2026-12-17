@@ -339,7 +339,7 @@ function applyRecord(rec) {
 }
 
 function assetUrl(host, chatId, file) {
-  return '/api/h/' + encodeURIComponent(host) + '/chats/' + chatId + '/uploads/' + encodeURIComponent(file) + '?token=' + encodeURIComponent(token);
+  return '/api/h/' + encodeURIComponent(host) + '/chats/' + chatId + '/uploads/' + encodeURIComponent(file);
 }
 function attachmentsHtml(m) {
   const atts = m.attachments || [];

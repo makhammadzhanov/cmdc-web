@@ -107,7 +107,7 @@ Environment variables take precedence over `.env`.
 
 | Variable | Default | Description |
 |---|---|---|
-| `CMDC_WEB_TOKEN` | generated | Login token for the web UI (`X-Auth-Token` header or `?token=`). If empty, a token is generated and written to `.env`. |
+| `CMDC_WEB_TOKEN` | generated | Login token for the web UI (`X-Auth-Token` header). After an authenticated API request the server sets an HttpOnly session cookie so images/attachments load without the token in URLs. If empty, a token is generated and written to `.env`. |
 | `PORT` | `8787` | HTTP port. |
 | `HOST` | `0.0.0.0` | Listen address. Set `127.0.0.1` to restrict to localhost. |
 | `CMDC_WEB_HOME` | `~/.cmdc-web` | State directory (data + `.env`). |
@@ -215,6 +215,7 @@ systemctl enable --now cmdc-web
 ## Security
 
 - By default the server listens on `0.0.0.0` and is protected by a token. Do **not** expose the port to the internet without an HTTPS reverse proxy (Caddy/nginx) and a strong token. For local-only use set `HOST=127.0.0.1`.
+- The token is accepted in the `X-Auth-Token` header only; the server sets an HttpOnly `SameSite=Lax` session cookie after an authenticated API call so `<img>` and attachment links work without query-string tokens.
 - The agent runs with your user's permissions and can execute commands and edit files — especially in `yolo` mode. Use `default` or `accept-edits` for sensitive projects.
 - The web UI itself does not call any external services beyond your local cmdc.
 

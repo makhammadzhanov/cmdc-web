@@ -134,9 +134,25 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-function authed(req, url) {
-  const t = req.headers['x-auth-token'] || url.searchParams.get('token') || '';
-  return t && t === TOKEN;
+function getCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    const value = part.slice(i + 1).trim();
+    try { return decodeURIComponent(value); } catch { return value; }
+  }
+  return '';
+}
+function authed(req) {
+  const t = req.headers['x-auth-token'] || getCookie(req, 'cmdc_web_session') || '';
+  return !!t && t === TOKEN;
+}
+function ensureSessionCookie(req, res) {
+  if (req.headers['x-auth-token'] !== TOKEN) return;
+  if (getCookie(req, 'cmdc_web_session') === TOKEN) return;
+  res.setHeader('Set-Cookie', 'cmdc_web_session=' + encodeURIComponent(TOKEN) + '; Path=/; HttpOnly; SameSite=Lax');
 }
 function findChatBySession(sessionId) {
   try {
@@ -1303,7 +1319,8 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && !pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   if (!pathname.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
-  if (!authed(req, url)) return json(res, 401, { error: 'unauthorized' });
+  if (!authed(req)) return json(res, 401, { error: 'unauthorized' });
+  ensureSessionCookie(req, res);
 
   try {
     if (pathname === '/api/chats' && req.method === 'GET') {
