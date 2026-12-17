@@ -2685,6 +2685,12 @@ if (langBtnEl) {
   };
 }
 applyTheme(localStorage.getItem('cmdc_theme') || 'dark');
+$('#logoutBtn').onclick = async () => {
+  try { await fetch('/api/logout', { method: 'POST' }); } catch {}
+  try { localStorage.removeItem('cmdc_web_token'); } catch {}
+  token = '';
+  location.reload();
+};
 
 // ---------- boot ----------
 async function boot() {

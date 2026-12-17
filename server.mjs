@@ -1319,6 +1319,10 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && !pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   if (!pathname.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
+  if (pathname === '/api/logout' && req.method === 'POST') {
+    res.setHeader('Set-Cookie', 'cmdc_web_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    return json(res, 200, { ok: true });
+  }
   if (!authed(req)) return json(res, 401, { error: 'unauthorized' });
   ensureSessionCookie(req, res);
 

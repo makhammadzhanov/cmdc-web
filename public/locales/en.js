@@ -292,6 +292,7 @@ export default {
   "sessionIsAlreadyOpen": "Session is already open",
   "showingOf": "Showing {count} of {total}{suffix}",
   "signIn": "Sign in",
+  "signOut": "Sign out",
   "skillName": "skill name",
   "skillNameInTheRepo": "skill name in the repo",
   "skills": "Skills",

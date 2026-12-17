@@ -292,6 +292,7 @@ export default {
   "sessionIsAlreadyOpen": "Сессия уже открыта",
   "showingOf": "Показано {count} из {total}{suffix}",
   "signIn": "Войти",
+  "signOut": "Выйти",
   "skillName": "имя скилла",
   "skillNameInTheRepo": "имя скилла в репо",
   "skills": "Скиллы",
