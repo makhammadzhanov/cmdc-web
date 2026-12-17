@@ -63,6 +63,7 @@ export default {
   "contextAndCost": "Контекст и стоимость",
   "contextClickForDetails": "Контекст: {used}{size}{cost} — нажми для деталей",
   "contextComesFromTheLatestACPUsage": "Контекст берётся из последнего usage-события ACP, стоимость — оценка cmdc по текущей сессии; токены и запросы суммируются по всем ходам чата.",
+  "copied": "Скопировано",
   "copiedAsMarkdown": "Скопировано как Markdown",
   "copy": "Копировать",
   "copyAsMarkdown": "Скопировать как Markdown",

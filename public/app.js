@@ -196,11 +196,96 @@ $('#authSave').onclick = async () => {
 $('#authToken').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#authSave').click(); });
 
 // ---------- markdown ----------
+const CODE_KW = {
+  js: new Set('const let var function return if else for while do switch case break continue new class extends import from export default async await try catch finally throw typeof instanceof in of this null undefined true false void delete yield static get set super interface type enum implements public private protected readonly as keyof namespace declare'.split(' ')),
+  py: new Set('def class return if elif else for while in not and or is None True False import from as try except finally with lambda yield async await pass break continue raise global nonlocal assert del'.split(' ')),
+  json: new Set('true false null'.split(' ')),
+  sh: new Set('if then else elif fi for in do done while case esac function export local echo cd exit return set unset source alias sudo'.split(' ')),
+  go: new Set('package import func var const type struct interface return if else for range switch case break continue defer go map chan select nil true false'.split(' ')),
+  rust: new Set('fn let mut const static struct enum impl trait pub use mod match if else for while loop return break continue async await move ref self Self Some None Ok Err true false'.split(' ')),
+  sql: new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE JOIN LEFT RIGHT INNER ON GROUP BY ORDER LIMIT OFFSET AS AND OR NOT NULL CREATE TABLE ALTER DROP'.split(' ')),
+  c: new Set('int char float double void long short unsigned signed struct union enum typedef const static return if else for while do switch case break continue sizeof include define true false new delete class public private protected virtual override async await try catch throw bool string auto namespace using'.split(' ')),
+};
+function codeLangInfo(lang) {
+  const l = String(lang || '').trim().toLowerCase();
+  if (/^(js|javascript|jsx|mjs|cjs|ts|typescript|tsx)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: true, kw: CODE_KW.js };
+  if (/^(py|python)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.py };
+  if (/^(json|jsonc)$/.test(l)) return { line: null, block: null, template: false, kw: CODE_KW.json };
+  if (/^(sh|bash|zsh|shell|console|fish)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.sh };
+  if (/^(yml|yaml|toml|ini)$/.test(l)) return { line: '#', block: null, template: false, kw: new Set() };
+  if (/^(css|scss|less)$/.test(l)) return { line: null, block: ['/*', '*/'], template: false, kw: new Set() };
+  if (/^(html|xml|svg)$/.test(l)) return { line: null, block: ['<!--', '-->'], template: false, kw: new Set() };
+  if (/^(go|golang)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: true, kw: CODE_KW.go };
+  if (/^(rs|rust)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: false, kw: CODE_KW.rust };
+  if (l === 'sql') return { line: '--', block: ['/*', '*/'], template: false, kw: CODE_KW.sql, ci: true };
+  if (/^(c|cpp|c\+\+|h|hpp|cs|csharp|java|kotlin|kt|swift|php|scala|dart)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: false, kw: CODE_KW.c };
+  return { line: null, block: null, template: false, kw: new Set() };
+}
+function highlightCode(code, lang) {
+  const raw = String(code || '');
+  const info = codeLangInfo(lang);
+  let out = '', i = 0;
+  while (i < raw.length) {
+    if (info.line && raw.startsWith(info.line, i)) {
+      let end = raw.indexOf('\n', i);
+      if (end < 0) end = raw.length;
+      out += '<span class="tok-com">' + esc(raw.slice(i, end)) + '</span>';
+      i = end;
+      continue;
+    }
+    if (info.block && raw.startsWith(info.block[0], i)) {
+      let end = raw.indexOf(info.block[1], i + info.block[0].length);
+      end = end < 0 ? raw.length : end + info.block[1].length;
+      out += '<span class="tok-com">' + esc(raw.slice(i, end)) + '</span>';
+      i = end;
+      continue;
+    }
+    const ch = raw[i];
+    if (ch === '"' || ch === "'" || (ch === '`' && info.template)) {
+      let j = i + 1;
+      while (j < raw.length) {
+        if (raw[j] === '\\') { j += 2; continue; }
+        if (raw[j] === ch) { j++; break; }
+        if (raw[j] === '\n' && ch !== '`') break;
+        j++;
+      }
+      out += '<span class="tok-str">' + esc(raw.slice(i, j)) + '</span>';
+      i = j;
+      continue;
+    }
+    if (/[0-9]/.test(ch) && (i === 0 || !/[A-Za-z0-9_$]/.test(raw[i - 1]))) {
+      const m = raw.slice(i).match(/^0[xX][0-9a-fA-F_]+|^0[bB][01_]+|^\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/);
+      if (m) {
+        out += '<span class="tok-num">' + esc(m[0]) + '</span>';
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < raw.length && /[\w$]/.test(raw[j])) j++;
+      const word = raw.slice(i, j);
+      if (info.kw.has(info.ci ? word.toUpperCase() : word)) out += '<span class="tok-kw">' + esc(word) + '</span>';
+      else out += esc(word);
+      i = j;
+      continue;
+    }
+    out += esc(ch);
+    i++;
+  }
+  return out;
+}
+function codeBlockHtml(entry) {
+  const lang = String(entry.lang || '').trim().slice(0, 24) || 'text';
+  const code = entry.code || '';
+  return '<div class="code-wrap"><div class="code-head"><span class="code-lang">' + esc(lang) + '</span><button type="button" class="code-copy" data-copy-code="1">⧉ ' + esc(t('copy')) + '</button></div><pre class="code"><code>' + highlightCode(code, lang) + '</code></pre></div>';
+}
 function md(src) {
   const codes = [];
   let s = String(src ?? '');
-  s = s.replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, code) => {
-    codes.push(code.replace(/\n$/, ''));
+  s = s.replace(/```([^\n]*)\n?([\s\S]*?)```/g, (_, info, code) => {
+    const lang = String(info || '').trim().split(/\s+/)[0].replace(/[^\w#+.-]+/g, '').slice(0, 24);
+    codes.push({ lang, code: code.replace(/\n$/, '') });
     return '\u0000' + (codes.length - 1) + '\u0000';
   });
   const inline = (t) => esc(t)
@@ -215,7 +300,7 @@ function md(src) {
   for (const raw of lines) {
     const t = raw.trim();
     const ph = t.match(/^\u0000(\d+)\u0000$/);
-    if (ph) { flushPara(); closeList(); out += '<pre class="code"><code>' + esc(codes[+ph[1]]) + '</code></pre>'; continue; }
+    if (ph) { flushPara(); closeList(); out += codeBlockHtml(codes[+ph[1]]); continue; }
     if (!t) { flushPara(); closeList(); continue; }
     const h = t.match(/^(#{1,4})\s+(.*)$/);
     if (h) { flushPara(); closeList(); out += '<div class="md-h md-h' + h[1].length + '">' + inline(h[2]) + '</div>'; continue; }
@@ -229,7 +314,7 @@ function md(src) {
     para.push(raw);
   }
   flushPara(); closeList();
-  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => '<pre class="code"><code>' + esc(codes[+i]) + '</code></pre>');
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => codeBlockHtml(codes[+i]));
   return out;
 }
 
@@ -786,6 +871,22 @@ function scheduleRender() {
 }
 
 $('#messages').addEventListener('click', async (e) => {
+  const codeCopy = e.target.closest('[data-copy-code]');
+  if (codeCopy) {
+    e.stopPropagation();
+    const wrap = codeCopy.closest('.code-wrap');
+    const codeEl = wrap && wrap.querySelector('pre code');
+    if (!codeEl) return;
+    const ok = await copyText(codeEl.textContent || '');
+    toast(ok ? t('copied') : t('failedToCopy'));
+    if (ok) {
+      const old = codeCopy.textContent;
+      codeCopy.textContent = '✓ ' + t('copied');
+      clearTimeout(codeCopy._copyTimer);
+      codeCopy._copyTimer = setTimeout(() => { codeCopy.textContent = old; }, 1400);
+    }
+    return;
+  }
   const tasteBtn = e.target.closest('[data-taste-open]');
   if (tasteBtn) { openTasteModal(); return; }
   const imgBtn = e.target.closest('[data-img]');

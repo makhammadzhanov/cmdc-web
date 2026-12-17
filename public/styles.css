@@ -47,6 +47,10 @@
   --warn: var(--warning);
   --err: var(--danger);
   --code-bg: #0d1117;
+  --code-kw: #c792ea;
+  --code-str: #a5d6a7;
+  --code-com: #7f8ca0;
+  --code-num: #f2cc60;
   --user-bubble-bg: #1b2740;
   --user-bubble-border: #2c3f61;
   --inset-bg: #0d1117;
@@ -103,6 +107,10 @@ html[data-theme="light"] {
   --danger-soft: rgba(198, 42, 47, .10);
 
   --code-bg: #f4f7fb;
+  --code-kw: #7c3aed;
+  --code-str: #15803d;
+  --code-com: #6b7a8f;
+  --code-num: #b45309;
   --user-bubble-bg: #e8f0fe;
   --user-bubble-border: #c7dbfa;
   --inset-bg: #f6f8fc;
@@ -816,4 +824,16 @@ mark.find-hit.current { background: var(--accent); color: var(--accent-contrast)
 @media (max-width: 820px) {
   .scroll-down { right: 12px; top: -44px; }
 }
+
+/* ---------- code blocks ---------- */
+.code-wrap { margin: 10px 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; background: var(--code-bg); }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 7px 3px 11px; background: var(--bg-3); border-bottom: 1px solid var(--line); color: var(--muted); font: 10.5px/1.6 var(--font-mono); }
+.code-lang { text-transform: lowercase; letter-spacing: .3px; }
+.code-copy { background: transparent; border: 0; color: var(--muted); border-radius: 5px; padding: 2px 6px; font: 10.5px var(--font-mono); cursor: pointer; white-space: nowrap; }
+.code-copy:hover { color: var(--txt); background: var(--bg-4); }
+.md .code-wrap pre.code { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 10px 12px; overflow-x: auto; }
+.tok-kw { color: var(--code-kw); }
+.tok-str { color: var(--code-str); }
+.tok-com { color: var(--code-com); font-style: italic; }
+.tok-num { color: var(--code-num); }
 

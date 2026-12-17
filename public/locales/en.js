@@ -63,6 +63,7 @@ export default {
   "contextAndCost": "Context and cost",
   "contextClickForDetails": "Context: {used}{size}{cost} — click for details",
   "contextComesFromTheLatestACPUsage": "Context comes from the latest ACP usage event; cost is cmdc's estimate for the current session; tokens and requests are summed across all chat turns.",
+  "copied": "Copied",
   "copiedAsMarkdown": "Copied as Markdown",
   "copy": "Copy",
   "copyAsMarkdown": "Copy as Markdown",
