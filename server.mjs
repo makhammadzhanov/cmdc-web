@@ -149,10 +149,21 @@ function authed(req) {
   const t = req.headers['x-auth-token'] || getCookie(req, 'cmdc_web_session') || '';
   return !!t && t === TOKEN;
 }
+function isHttpsRequest(req) {
+  if (req.socket && req.socket.encrypted) return true;
+  const xfp = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return xfp === 'https';
+}
+function sessionCookieHeader(req, value, maxAge) {
+  const parts = ['cmdc_web_session=' + value, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (maxAge != null) parts.push('Max-Age=' + maxAge);
+  if (isHttpsRequest(req)) parts.push('Secure');
+  return parts.join('; ');
+}
 function ensureSessionCookie(req, res) {
   if (req.headers['x-auth-token'] !== TOKEN) return;
   if (getCookie(req, 'cmdc_web_session') === TOKEN) return;
-  res.setHeader('Set-Cookie', 'cmdc_web_session=' + encodeURIComponent(TOKEN) + '; Path=/; HttpOnly; SameSite=Lax');
+  res.setHeader('Set-Cookie', sessionCookieHeader(req, encodeURIComponent(TOKEN)));
 }
 const AUTH_FAIL_LIMIT = Math.max(1, Number(process.env.CMDC_AUTH_FAIL_LIMIT) || 30);
 const AUTH_FAIL_WINDOW_MS = Math.max(1000, Number(process.env.CMDC_AUTH_FAIL_WINDOW_MS) || 60 * 1000);
@@ -1418,7 +1429,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && !pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   if (!pathname.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
   if (pathname === '/api/logout' && req.method === 'POST') {
-    res.setHeader('Set-Cookie', 'cmdc_web_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    res.setHeader('Set-Cookie', sessionCookieHeader(req, '', 0));
     return json(res, 200, { ok: true });
   }
   const authBlock = authBlockSeconds(req);
