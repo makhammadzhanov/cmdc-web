@@ -204,6 +204,7 @@ export default {
   "notConnected": "не подключён",
   "nothingFound": "Ничего не найдено",
   "nothingFoundTryResettingFilters": "ничего не найдено — попробуй сбросить фильтры",
+  "nothingToQuote": "Нечего цитировать",
   "nothingYetTheAgentHasnTRemembered": "Пока пусто — агент ещё ничего не запомнил",
   "notifications": "Уведомления",
   "notificationsDisabled": "Уведомления выключены",

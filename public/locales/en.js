@@ -204,6 +204,7 @@ export default {
   "notConnected": "not connected",
   "nothingFound": "Nothing found",
   "nothingFoundTryResettingFilters": "nothing found — try resetting filters",
+  "nothingToQuote": "Nothing to quote",
   "nothingYetTheAgentHasnTRemembered": "Nothing yet — the agent hasn't remembered anything",
   "notifications": "Notifications",
   "notificationsDisabled": "Notifications disabled",

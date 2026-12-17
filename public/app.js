@@ -830,8 +830,40 @@ async function copyText(text) {
   } catch { return false; }
 }
 
+function messageQuoteText(m) {
+  if (!m) return '';
+  if (m.role === 'user' || m.role === 'error') return String(m.text || '');
+  let text = '';
+  for (const b of m.blocks || []) if (b.type === 'text') text += (text ? '\n' : '') + (b.text || '');
+  return text;
+}
+function quoteExcerpt(raw) {
+  const clean = String(raw || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim()).join('\n');
+  if (clean.length <= 280) return clean;
+  const cut = clean.slice(0, 280);
+  const nl = cut.lastIndexOf('\n');
+  return (nl > 120 ? cut.slice(0, nl) : cut).trimEnd() + '…';
+}
+function quoteMessage(i) {
+  const m = msgs[i];
+  if (!m || !currentChatId) return;
+  const excerpt = quoteExcerpt(messageQuoteText(m));
+  if (!excerpt) { toast(t('nothingToQuote')); return; }
+  const who = m.role === 'user' ? t('user') : t('agent');
+  const quote = excerpt.split('\n').map((l, k) => (k === 0 ? '> **' + who + ':** ' : '> ') + l).join('\n') + '\n\n';
+  const input = $('#input');
+  input.focus();
+  const pos = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, pos), after = input.value.slice(pos);
+  input.value = before + quote + after;
+  const caret = (before + quote).length;
+  input.setSelectionRange(caret, caret);
+  autoGrow();
+  try { localStorage.setItem('cmdc_draft_' + currentChatId, input.value); } catch {}
+}
 function renderAssistant(m, mi) {
   let html = '<div class="msg assistant"><div class="avatar">C</div><div class="assistant-body"><div class="assistant-card' + (m.done ? '' : ' streaming') + '">';
+  const canReply = (m.blocks || []).some((b) => b.type === 'text' && (b.text || '').trim());
   for (let bi = 0; bi < m.blocks.length; bi++) {
     const b = m.blocks[bi];
     if (b.type === 'thinking') {
@@ -872,7 +904,7 @@ function renderAssistant(m, mi) {
       html += '<button class="taste-note" data-taste-open="1" title="' + t('openTaste') + '">🧠 Taste: ' + esc(tn.path) + (tn.snip ? ' — ' + esc(tn.snip) : '') + '</button>';
     }
   }
-  html += '</div><div class="msg-foot"><button class="msg-copy" data-copy="' + mi + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div></div>';
+  html += '</div><div class="msg-foot">' + (canReply ? '<button class="msg-copy" data-reply="' + mi + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + mi + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div></div>';
   return html;
 }
 
@@ -991,7 +1023,7 @@ $('#planHistModal').addEventListener('click', (e) => { if (e.target.id === 'plan
 
 function messageHtml(m, i) {
   if (m.role === 'user') {
-    return '<div class="msg user"><div class="bubble">' + (m.text ? esc(m.text) : '') + attachmentsHtml(m) + '</div><div class="msg-foot"><button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div>';
+    return '<div class="msg user"><div class="bubble">' + (m.text ? esc(m.text) : '') + attachmentsHtml(m) + '</div><div class="msg-foot">' + (m.text ? '<button class="msg-copy" data-reply="' + i + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div>';
   }
   if (m.role === 'error') {
     return '<div class="msg error"><div class="bubble">⚠ ' + esc(m.text) + '</div><div class="msg-foot"><button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div>';
@@ -1205,6 +1237,8 @@ $('#messages').addEventListener('click', async (e) => {
   if (tasteBtn) { openTasteModal(); return; }
   const imgBtn = e.target.closest('[data-img]');
   if (imgBtn) { openLightbox(imgBtn.dataset.img, imgBtn.dataset.imgname || ''); return; }
+  const rp = e.target.closest('[data-reply]');
+  if (rp) { quoteMessage(+rp.dataset.reply); return; }
   const cp = e.target.closest('[data-copy]');
   if (cp) {
     const m = msgs[+cp.dataset.copy];

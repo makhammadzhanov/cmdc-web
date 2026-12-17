@@ -239,6 +239,21 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     assert.equal(wrapOff.wrapped, 0);
     assert.equal(wrapOff.ls, '0');
 
+    const clearInput = `document.querySelector('#input').value = ''; document.querySelector('#input').dispatchEvent(new Event('input', { bubbles: true }))`;
+    await evaluate(`document.querySelector('#messages .msg.user [data-reply]').click()`);
+    await delay(200);
+    const replyUser = await evaluate(`({ val: document.querySelector('#input').value, active: document.activeElement?.id })`);
+    assert.ok(replyUser.val.startsWith('> **User:** Show code\n\n'), JSON.stringify(replyUser.val));
+    assert.equal(replyUser.active, 'input');
+    await evaluate(clearInput);
+    await evaluate(`document.querySelector('#messages .msg.assistant [data-reply]').click()`);
+    await delay(200);
+    const replyAgent = await evaluate(`({ val: document.querySelector('#input').value, caret: document.querySelector('#input').selectionStart, len: document.querySelector('#input').value.length })`);
+    assert.ok(replyAgent.val.startsWith('> **Agent:** Code:'), JSON.stringify(replyAgent.val));
+    assert.ok(replyAgent.val.includes('```js'));
+    assert.equal(replyAgent.caret, replyAgent.len);
+    await evaluate(clearInput);
+
     await evaluate(`document.querySelector('#messages .blk.tool .tool-head').click()`);
     await delay(300);
     const toolUi = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);
