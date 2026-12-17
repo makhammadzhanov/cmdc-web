@@ -217,35 +217,68 @@ function extractToolResultText(b) {
   if (Array.isArray(b.content)) return b.content.map((c) => (c && c.type === 'text' ? c.text || '' : (c && c.content ? JSON.stringify(c.content) : ''))).join('\n');
   return b.content ? JSON.stringify(b.content) : '';
 }
-const transcriptSig = new Map(); // chatId -> { size, mtimeMs }
+const transcriptSyncState = new Map(); // chatId -> { path, byteOffset, lineCount, size, mtimeMs }
 async function syncChatTranscript(meta) {
   if (!meta || !meta.acpSessionId) return;
   if (promptByChat.has(meta.id)) return;
   const tp = findSessionFile(meta.acpSessionId);
   if (!tp) return;
   let stat;
-  try { stat = fs.statSync(tp); } catch { transcriptPathCache.delete(meta.acpSessionId); return; }
-  const sig = stat.size + ':' + stat.mtimeMs;
-  const prevSig = transcriptSig.get(meta.id);
-  if (prevSig === sig && meta.syncLine != null) return;
-  let lines;
-  try { lines = fs.readFileSync(tp, 'utf8').split('\n').filter(Boolean); } catch { return; }
-  let offset = meta.syncLine;
-  if (offset == null || offset > lines.length) {
-    const evUsers = existingUserTexts(meta.id);
-    const trUsers = [];
-    for (let i = 0; i < lines.length; i++) {
-      let e; try { e = JSON.parse(lines[i]); } catch { continue; }
-      if (isTranscriptUserText(e)) trUsers.push({ idx: i, text: transcriptUserText(e) });
+  try { stat = fs.statSync(tp); } catch { transcriptPathCache.delete(meta.acpSessionId); transcriptSyncState.delete(meta.id); return; }
+  const prev = transcriptSyncState.get(meta.id);
+  if (prev && prev.path === tp && prev.size === stat.size && prev.mtimeMs === stat.mtimeMs && meta.syncLine === prev.lineCount) return;
+  const useTail = !!(prev && prev.path === tp && prev.lineCount === meta.syncLine && stat.size > prev.byteOffset);
+  let lines = [];
+  let lineCount = 0;
+  let byteOffset = 0;
+  let offset = null;
+  if (useTail) {
+    const len = stat.size - prev.byteOffset;
+    const buf = Buffer.alloc(len);
+    let fd;
+    try {
+      fd = fs.openSync(tp, 'r');
+      fs.readSync(fd, buf, 0, len, prev.byteOffset);
+    } catch { return; }
+    finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch {} } }
+    const lastNl = buf.lastIndexOf(0x0a);
+    if (lastNl < 0) {
+      transcriptSyncState.set(meta.id, { ...prev, size: stat.size, mtimeMs: stat.mtimeMs });
+      return;
     }
-    let k = 0;
-    while (k < evUsers.length && k < trUsers.length && evUsers[k] === trUsers[k].text) k++;
-    offset = k < trUsers.length ? trUsers[k].idx : lines.length;
+    const chunk = buf.subarray(0, lastNl + 1);
+    lines = chunk.toString('utf8').split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    lineCount = prev.lineCount + lines.length;
+    byteOffset = prev.byteOffset + chunk.length;
+    offset = 0;
+  } else {
+    let buf;
+    try { buf = fs.readFileSync(tp); } catch { return; }
+    const lastNl = buf.lastIndexOf(0x0a);
+    const complete = lastNl >= 0 ? buf.subarray(0, lastNl + 1) : Buffer.alloc(0);
+    lines = complete.toString('utf8').split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    lineCount = lines.length;
+    byteOffset = complete.length;
+    offset = meta.syncLine;
+    if (offset == null || offset > lineCount) {
+      const evUsers = existingUserTexts(meta.id);
+      const trUsers = [];
+      for (let i = 0; i < lines.length; i++) {
+        let e; try { e = JSON.parse(lines[i]); } catch { continue; }
+        if (isTranscriptUserText(e)) trUsers.push({ idx: i, text: transcriptUserText(e) });
+      }
+      let k = 0;
+      while (k < evUsers.length && k < trUsers.length && evUsers[k] === trUsers[k].text) k++;
+      offset = k < trUsers.length ? trUsers[k].idx : lineCount;
+    }
   }
-  if (offset >= lines.length) {
-    meta.syncLine = lines.length;
+  const state = { path: tp, byteOffset, lineCount, size: stat.size, mtimeMs: stat.mtimeMs };
+  if (offset >= lineCount) {
+    meta.syncLine = lineCount;
     saveMeta(meta);
-    transcriptSig.set(meta.id, sig);
+    transcriptSyncState.set(meta.id, state);
     return;
   }
   const newLines = lines.slice(offset);
@@ -307,10 +340,10 @@ async function syncChatTranscript(meta) {
     }
   }
   closeTurn();
-  meta.syncLine = lines.length;
-  if (appended) { meta.updatedAt = Date.now(); }
+  meta.syncLine = lineCount;
+  if (appended) meta.updatedAt = Date.now();
   saveMeta(meta);
-  transcriptSig.set(meta.id, sig);
+  transcriptSyncState.set(meta.id, state);
 }
 async function tickTranscriptSync() {
   let ids = [];
