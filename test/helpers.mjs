@@ -48,8 +48,8 @@ export async function startServer(opts = {}) {
   let up = false;
   for (let i = 0; i < 100; i++) {
     try {
-      const r = await fetch(url + '/api/chats');
-      if (r.status === 401) { up = true; break; }
+      const r = await fetch(url + '/');
+      if (r.status === 200) { up = true; break; }
     } catch {}
     if (proc.exitCode !== null) break;
     await delay(150);

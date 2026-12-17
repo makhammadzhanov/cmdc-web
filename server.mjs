@@ -154,6 +154,43 @@ function ensureSessionCookie(req, res) {
   if (getCookie(req, 'cmdc_web_session') === TOKEN) return;
   res.setHeader('Set-Cookie', 'cmdc_web_session=' + encodeURIComponent(TOKEN) + '; Path=/; HttpOnly; SameSite=Lax');
 }
+const AUTH_FAIL_LIMIT = Math.max(1, Number(process.env.CMDC_AUTH_FAIL_LIMIT) || 30);
+const AUTH_FAIL_WINDOW_MS = Math.max(1000, Number(process.env.CMDC_AUTH_FAIL_WINDOW_MS) || 60 * 1000);
+const authFailures = new Map();
+function clientIp(req) {
+  return String((req.socket && req.socket.remoteAddress) || 'unknown').replace(/^::ffff:/, '');
+}
+function authBlockSeconds(req) {
+  const ip = clientIp(req);
+  const e = authFailures.get(ip);
+  const now = Date.now();
+  if (!e) return 0;
+  if (e.blockedUntil) {
+    if (now < e.blockedUntil) return Math.max(1, Math.ceil((e.blockedUntil - now) / 1000));
+    authFailures.delete(ip);
+    return 0;
+  }
+  if (now - e.firstAt > AUTH_FAIL_WINDOW_MS) { authFailures.delete(ip); return 0; }
+  return 0;
+}
+function recordAuthFailure(req) {
+  const ip = clientIp(req);
+  const now = Date.now();
+  let e = authFailures.get(ip);
+  if (!e || e.blockedUntil || now - e.firstAt > AUTH_FAIL_WINDOW_MS) e = { count: 0, firstAt: now, blockedUntil: 0 };
+  e.count++;
+  if (e.count >= AUTH_FAIL_LIMIT) e.blockedUntil = now + AUTH_FAIL_WINDOW_MS;
+  authFailures.set(ip, e);
+  if (authFailures.size > 5000) {
+    for (const [k, v] of authFailures) {
+      if ((v.blockedUntil ? v.blockedUntil : v.firstAt + AUTH_FAIL_WINDOW_MS) <= now) authFailures.delete(k);
+    }
+  }
+}
+function clearAuthFailures(req) {
+  const ip = clientIp(req);
+  if (authFailures.has(ip)) authFailures.delete(ip);
+}
 function findChatBySession(sessionId) {
   try {
     for (const id of fs.readdirSync(CHATS_DIR).filter(validId)) {
@@ -1384,7 +1421,13 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Set-Cookie', 'cmdc_web_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     return json(res, 200, { ok: true });
   }
-  if (!authed(req)) return json(res, 401, { error: 'unauthorized' });
+  const authBlock = authBlockSeconds(req);
+  if (authBlock) {
+    res.setHeader('Retry-After', String(authBlock));
+    return json(res, 429, { error: 'too many failed auth attempts, try again later' });
+  }
+  if (!authed(req)) { recordAuthFailure(req); return json(res, 401, { error: 'unauthorized' }); }
+  clearAuthFailures(req);
   ensureSessionCookie(req, res);
 
   try {

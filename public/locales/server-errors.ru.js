@@ -1,6 +1,7 @@
 // Russian translations for English API error messages from server.mjs.
 // Ordered longest/most specific first.
 export default [
+  [/^too many failed auth attempts, try again later$/, 'слишком много неудачных попыток входа, попробуйте позже'],
   [/^server “(.*)” is unreachable: ([\s\S]*)$/, 'сервер «$1» недоступен: $2'],
   [/^the agent is still replying — settings can be changed after the reply$/, 'агент ещё отвечает — сменить настройки можно после ответа'],
   [/^failed to import the session: ([\s\S]*)$/, 'не удалось импортировать сессию: $1'],
