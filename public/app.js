@@ -928,6 +928,20 @@ async function loadProjects() {
   renderSidebar();
 }
 function saveCollapsed() { try { localStorage.setItem('cmdc_collapsed_projects', JSON.stringify([...collapsedProjects])); } catch {} }
+const PINNED_CHATS_KEY = 'cmdc_pinned_chats';
+function pinnedChatKeys() {
+  try { const a = JSON.parse(localStorage.getItem(PINNED_CHATS_KEY) || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+function isChatPinned(id) { return !!id && pinnedChatKeys().includes(currentHost + ':' + id); }
+function togglePinnedChat(id) {
+  if (!id) return;
+  const key = currentHost + ':' + id;
+  const arr = pinnedChatKeys();
+  const i = arr.indexOf(key);
+  if (i >= 0) arr.splice(i, 1); else arr.unshift(key);
+  try { localStorage.setItem(PINNED_CHATS_KEY, JSON.stringify(arr.slice(0, 200))); } catch {}
+  renderSidebar();
+}
 
 function chatItemHtml(c, inProject) {
   const active = c.id === currentChatId ? ' active' : '';
@@ -936,11 +950,13 @@ function chatItemHtml(c, inProject) {
   sub = sub || (inProject ? '' : c.cwd);
   const seen = seenMap()[currentHost + ':' + c.id] || 0;
   const unread = !c.running && c.id !== currentChatId && (c.lastAt || 0) > seen;
-  return '<div class="chat-item' + active + (unread ? ' unread' : '') + '" data-id="' + esc(c.id) + '" style="' + (inProject ? '' : 'margin-left:8px') + '">' +
+  const pinned = isChatPinned(c.id);
+  return '<div class="chat-item' + active + (unread ? ' unread' : '') + (pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '" style="' + (inProject ? '' : 'margin-left:8px') + '">' +
     '<div class="ci-top">' + (c.running ? '<span class="run-dot"></span>' : (unread ? '<span class="unread-dot"></span>' : '')) +
     '<span class="ci-name">' + esc(c.name) + '</span>' +
     '<span class="ci-time">' + esc(timeAgo(c.lastAt || c.updatedAt || c.createdAt)) + '</span></div>' +
     (sub ? '<div class="ci-sub" title="' + esc(c.cwd) + '">' + esc(sub) + '</div>' : '') +
+    '<button class="ci-pin' + (pinned ? ' on' : '') + '" data-pin="' + esc(c.id) + '" title="' + esc(pinned ? t('unpinChat') : t('pinChat')) + '">' + (pinned ? '📌' : '⚑') + '</button>' +
     '<button class="ci-del" data-del="' + esc(c.id) + '" title="' + t('delete') + '">✕</button></div>';
 }
 
@@ -949,8 +965,11 @@ function renderSidebar() {
   const byProj = {};
   for (const c of chats) { const k = c.projectId || ''; (byProj[k] = byProj[k] || []).push(c); }
   let html = '';
+  const pinnedSet = new Set(pinnedChatKeys());
+  const pinRank = (c) => (pinnedSet.has(currentHost + ':' + c.id) ? 1 : 0);
+  const sortPinned = (arr) => arr.slice().sort((a, b) => pinRank(b) - pinRank(a));
   for (const p of projects) {
-    const list = byProj[p.id] || [];
+    const list = sortPinned(byProj[p.id] || []);
     const collapsed = collapsedProjects.has(p.id);
     html += '<div class="proj"><div class="proj-head" data-proj="' + esc(p.id) + '">' +
       '<span class="pcaret">' + (collapsed ? '▸' : '▾') + '</span>' +
@@ -964,13 +983,19 @@ function renderSidebar() {
     }
     html += '</div>';
   }
-  const unassigned = byProj[''] || [];
+  const unassigned = sortPinned(byProj[''] || []);
   if (unassigned.length) html += '<div class="side-label">' + t('noProject') + '</div>' + unassigned.map((c) => chatItemHtml(c, false)).join('');
   if (!projects.length && !chats.length) html = '<div class="side-empty">' + t('noProjectsYetClickToAddAProject') + '</div>';
   el.innerHTML = html;
 }
 
 $('#chatList').addEventListener('click', async (e) => {
+  const pinChat = e.target.closest('[data-pin]');
+  if (pinChat) {
+    e.stopPropagation();
+    togglePinnedChat(pinChat.dataset.pin || '');
+    return;
+  }
   const delChat = e.target.closest('[data-del]');
   if (delChat) {
     e.stopPropagation();

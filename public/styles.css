@@ -211,7 +211,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .proj-empty { color: var(--dim); font-size: 11.5px; padding: 4px 10px 8px 26px; }
 
 .chat-item {
-  position: relative; padding: 8px 28px 8px 12px; margin-bottom: 2px;
+  position: relative; padding: 8px 50px 8px 12px; margin-bottom: 2px;
   border-radius: var(--radius-sm); cursor: pointer; border: 1px solid transparent;
   transition: background var(--dur-1), border-color var(--dur-1);
 }
@@ -227,7 +227,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: transparent; border: 0; color: var(--muted); border-radius: 6px;
   opacity: 0; transition: opacity var(--dur-1); font-size: 12px;
 }
-.chat-item:hover .ci-del { opacity: 1; }
+.ci-pin {
+  position: absolute; right: 28px; top: 8px; width: 22px; height: 22px;
+  background: transparent; border: 0; color: var(--muted); border-radius: 6px;
+  opacity: 0; transition: opacity var(--dur-1), color var(--dur-1); font-size: 12px;
+}
+.chat-item:hover .ci-pin, .chat-item.pinned .ci-pin, .chat-item:hover .ci-del { opacity: 1; }
+.ci-pin:hover { color: var(--accent); background: var(--accent-soft); }
+.ci-pin.on { color: var(--accent); }
 .ci-del:hover { color: var(--danger); background: var(--danger-soft); }
 .run-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); animation: pulse 1.2s infinite; flex: 0 0 auto; }
 .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
