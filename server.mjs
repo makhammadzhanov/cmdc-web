@@ -149,6 +149,15 @@ function authed(req) {
   const t = req.headers['x-auth-token'] || getCookie(req, 'cmdc_web_session') || '';
   return !!t && t === TOKEN;
 }
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try {
+    const o = new URL(String(origin));
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    return !!host && o.host.toLowerCase() === host;
+  } catch { return false; }
+}
 function isHttpsRequest(req) {
   if (req.socket && req.socket.encrypted) return true;
   const xfp = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
@@ -1428,6 +1437,9 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && !pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   if (!pathname.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
+    return json(res, 403, { error: 'cross-origin request rejected' });
+  }
   if (pathname === '/api/logout' && req.method === 'POST') {
     res.setHeader('Set-Cookie', sessionCookieHeader(req, '', 0));
     return json(res, 200, { ok: true });

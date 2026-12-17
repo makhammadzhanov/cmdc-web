@@ -230,6 +230,7 @@ systemctl enable --now cmdc-web
 - By default the server listens on `0.0.0.0` and is protected by a token. Do **not** expose the port to the internet without an HTTPS reverse proxy (Caddy/nginx) and a strong token. For local-only use set `HOST=127.0.0.1`.
 - The token is accepted in the `X-Auth-Token` header only; the server sets an HttpOnly `SameSite=Lax` session cookie after an authenticated API call so `<img>` and attachment links work without query-string tokens. The cookie gets the `Secure` flag automatically for direct HTTPS or when `X-Forwarded-Proto: https` comes from a reverse proxy.
 - Failed API authentication attempts are rate-limited per IP (default 30 per minute; tune with `CMDC_AUTH_FAIL_LIMIT` and `CMDC_AUTH_FAIL_WINDOW_MS`).
+- State-changing API requests (`POST`/`PATCH`/`DELETE`) with an `Origin` header must match the request host (or `X-Forwarded-Host` behind a proxy); cross-origin requests get `403`.
 - The agent runs with your user's permissions and can execute commands and edit files — especially in `yolo` mode. Use `default` or `accept-edits` for sensitive projects.
 - The web UI itself does not call any external services beyond your local cmdc.
 
