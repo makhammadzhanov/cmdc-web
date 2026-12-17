@@ -28,11 +28,15 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Images are stored in the chat: thumbnails + full-size lightbox on click
 - Message queue: keep typing while the agent works — messages are sent on the next turn
 - Copy any message as Markdown; export a chat as Markdown or JSON
+- In-chat search (`Ctrl+F`): highlights, match counter, next/previous navigation
+- Duplicate a chat with the same project, model, effort and permission mode
+- Scroll-to-bottom button with new-message badge and streaming indicator
 - Cancel a running turn, token/time stats under every reply
 
 **Models & modes**
 - Model picker backed by the cmdc catalog: human-readable names + slug, description, context window, max output, vision/file input, pricing per 1M tokens, reasoning efforts, plan tier, ZDR, badges/notices
 - Filters (Vision, Free, Has effort, ZDR, Provider) and sorting (price, context, name), search
+- Star favorites and recent models pinned in dedicated sections of the picker
 - Reasoning effort picker (options depend on the current model)
 - Permission modes: `yolo` (bypass), `accept-edits`, `dont-ask`, `plan`, `default`
 
@@ -56,7 +60,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Light and dark themes (🌙/☀️ toggle), CSS-token based design system
 - Bilingual interface: Russian and English, switch with the `EN`/`RU` button in the sidebar footer (choice is saved in the browser)
 - Responsive: mobile sidebar, bottom sheets for panels and modals, safe-area, installable PWA
-- Keyboard shortcuts: `Ctrl+K` search, `Ctrl+N` new chat, `Ctrl+/` focus input, `Esc` close
+- Keyboard shortcuts: `Ctrl+K` search, `Ctrl+F` in-chat search, `Ctrl+N` new chat, `Ctrl+/` focus input, `Esc` close
 - Multiple servers: built-in hub that proxies API and streaming to other instances
 
 ---
