@@ -36,6 +36,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Images are stored in the chat: thumbnails + full-size lightbox on click; lightbox supports zoom, download and open in new tab
 - Message queue: keep typing while the agent works — messages are sent on the next turn
 - Copy any message as Markdown; export a chat as Markdown or JSON
+- Code blocks with language label, lightweight syntax highlighting and copy button
 - In-chat search (`Ctrl+F`): highlights, match counter, next/previous navigation
 - Duplicate a chat with the same project, model, effort and permission mode
 - Scroll-to-bottom button with new-message badge and streaming indicator
