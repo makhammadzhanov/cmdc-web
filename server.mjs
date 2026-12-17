@@ -452,7 +452,7 @@ function loadModels(force = false) {
   if (!force && modelsCache.data && Date.now() - modelsCache.at < 10 * 60 * 1000) return modelsCache.data;
   let out = '';
   try {
-    out = execFileSync(process.execPath, [CMDC_ENTRY, '--list-models'], { encoding: 'utf8', timeout: 30000, windowsHide: true, env: { ...process.env } });
+    out = execFileSync(process.execPath, [CMDC_ENTRY, '--no-auto-update', '--list-models'], { encoding: 'utf8', timeout: 30000, windowsHide: true, env: { ...process.env } });
   } catch (e) {
     out = String(e.stdout || '') + String(e.stderr || '');
   }
@@ -522,7 +522,7 @@ class AcpClient {
     await this.ready;
   }
   start() {
-    const proc = spawn(process.execPath, [CMDC_ENTRY, 'acp'], {
+    const proc = spawn(process.execPath, [CMDC_ENTRY, '--no-auto-update', 'acp'], {
       cwd: this.cwd,
       env: { ...process.env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -1116,7 +1116,7 @@ function runCmdcAsync(args, timeoutMs = 25000, cwdOverride) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(process.execPath, [CMDC_ENTRY, ...args], {
+      child = spawn(process.execPath, [CMDC_ENTRY, '--no-auto-update', ...args], {
         cwd: cwdOverride || HOME || __dirname,
         env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
