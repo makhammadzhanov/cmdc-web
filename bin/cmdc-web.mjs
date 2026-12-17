@@ -16,9 +16,11 @@ if (args.includes('--help') || args.includes('-h')) {
   console.log(`cmdc-web ${pkg.version} — web UI for Command Code (cmdc)
 
 Usage:
-  cmdc-web                start the server (default port 8787)
-  cmdc-web --help         show this help
-  cmdc-web --version      print version
+  cmdc-web                    start the server (default port 8787)
+  cmdc-web --open             start and open the web UI in the browser
+  cmdc-web --no-update-check  skip the npm update check on startup
+  cmdc-web --help             show this help
+  cmdc-web --version          print version
 
 Environment variables / ~/.cmdc-web/.env:
   CMDC_WEB_TOKEN   web UI login token (generated automatically if missing)

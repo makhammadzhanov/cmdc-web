@@ -1,8 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import { startServer, api } from './helpers.mjs';
+import { spawnSync } from 'node:child_process';
+import { startServer, api, delay } from './helpers.mjs';
 
 let server;
 before(async () => { server = await startServer(); });
@@ -86,4 +88,28 @@ test('hosts and search endpoints respond', async () => {
   const search = await api(server, '/api/search?q=hello');
   assert.equal(search.res.status, 200);
   assert.ok(Array.isArray(search.json.results));
+});
+
+test('startup: CLI flags in help and npm update check notice', async () => {
+  const cwd = path.resolve(import.meta.dirname, '..');
+  const help = spawnSync(process.execPath, ['bin/cmdc-web.mjs', '--help'], { cwd, encoding: 'utf8' });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--open/);
+  assert.match(help.stdout, /--no-update-check/);
+
+  const fake = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ version: '99.0.0' }));
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const fakeUrl = 'http://127.0.0.1:' + fake.address().port + '/latest';
+  try {
+    const s = await startServer({ env: { CMDC_WEB_UPDATE_URL: fakeUrl, CMDC_WEB_NO_UPDATE_CHECK: '0' } });
+    try {
+      let log = '';
+      for (let i = 0; i < 40; i++) { log = s.log(); if (log.includes('Update available')) break; await delay(100); }
+      assert.match(log, /Update available: cmdc-web \d+\.\d+\.\d+ -> 99\.0\.0/);
+      assert.match(log, /npm install -g cmdc-web@latest/);
+    } finally { await s.stop(); }
+  } finally { await new Promise((resolve) => fake.close(resolve)); }
 });

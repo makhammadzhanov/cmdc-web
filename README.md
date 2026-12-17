@@ -31,14 +31,17 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 
 **Chat with the agent**
 - Streaming replies: collapsible thinking blocks, text, tool calls, todo plans (`todo_write`)
-- Colorized diffs for file edits right inside tool cards
+- Colorized diffs for file edits right inside tool cards (unified or side-by-side, copy path / copy diff)
 - Permission prompts (`Allow once` / `Always allow` / `Reject`) and agent questions (`ask_user_question`) rendered as clickable cards
 - Slash commands (`/compact`, skills, project commands) with autocomplete and hints
 - `@` file mentions with project autocomplete; image and text-file attachments (button, paste, drag & drop)
 - Images are stored in the chat: thumbnails + full-size lightbox on click; lightbox supports zoom, download and open in new tab
 - Message queue: keep typing while the agent works — messages are sent on the next turn
 - Copy any message as Markdown; export a chat as Markdown or JSON
-- Code blocks with language label, lightweight syntax highlighting and copy button
+- Reply to a message: inserts a Markdown quote with the author into the composer
+- Long chats render in pages: the latest messages first, older ones load on scroll or via “Show earlier”; large tool outputs fold behind “Show more”
+- Markdown: tables with alignment, task checklists, nested ordered/unordered lists, blockquotes, strikethrough, horizontal rules
+- Code blocks with language label, lightweight syntax highlighting (including `diff`, Ruby, Lua, PowerShell, Perl, R, Dockerfile, YAML), line-wrap toggle and copy button
 - In-chat search (`Ctrl+F`): highlights, match counter, next/previous navigation
 - Duplicate a chat with the same project, model, effort and permission mode
 - Scroll-to-bottom button with new-message badge and streaming indicator
@@ -58,7 +61,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Usage statistics: tokens, cost, requests, daily chart, breakdown by model and project
 
 **Tools**
-- Git panel: branch, ahead/behind, changed files, unified diff, commit (`git add -A` + commit)
+- Git panel: branch, ahead/behind, changed files, unified or side-by-side diff with copy path/diff, commit (`git add -A` + commit)
 - Project file browser: navigate, preview files, insert `@path` into the composer
 - Side-by-side model comparison (one prompt → two chats → streamed answers next to each other)
 - Scheduled / recurring prompts per chat (every N minutes, pause/delete)
@@ -128,6 +131,7 @@ Environment variables take precedence over `.env`.
 | `CMDC_WEB_HOME` | `~/.cmdc-web` | State directory (data + `.env`). |
 | `CMDC_ENTRY` | auto-detected | Path to `command-code/dist/index.mjs` if auto-detection fails. |
 | `CMDC_ACP_IDLE_MS` | `900000` | Idle timeout (ms) for per-project ACP processes. Idle processes are closed and restarted automatically on the next request (minimum `1000`). |
+| `CMDC_WEB_NO_UPDATE_CHECK` | — | Set to `1` to skip the startup npm update check (same as `--no-update-check`). |
 
 Example `.env`:
 
@@ -154,12 +158,14 @@ Secrets (`~/.cmdc-web/.env`, `data/`) never go into git.
 ## CLI
 
 ```
-cmdc-web              start the server
-cmdc-web --help       help
-cmdc-web --version    version
+cmdc-web                    start the server
+cmdc-web --open             start and open the web UI in the browser
+cmdc-web --no-update-check  skip the npm update check on startup
+cmdc-web --help             help
+cmdc-web --version          version
 ```
 
-The startup banner shows local/network URLs, the token source (`.env`/env/generated), the cmdc version and entry path, the data directory and counts of chats/projects/servers.
+The startup banner shows local/network URLs, the token source (`.env`/env/generated), the cmdc version and entry path, the data directory and counts of chats/projects/servers. On startup the server also checks the latest published version on npm and prints an update hint if a newer release exists; check failures are ignored.
 
 ---
 
@@ -277,7 +283,7 @@ Smoke tests use the built-in Node test runner (`npm test`): API tests run with a
 
 Local release: bump the version, commit `chore(release): vX.Y.Z`, push, then run `npm stage publish` (confirm 2FA) and approve the staged version with `npm stage list` / `npm stage approve <id>` or on npmjs.com.
 
-The optional workflow `.github/workflows/release.yml` (Actions → **Release to npm** → Run workflow) runs the tests and stages a release with provenance through npm Trusted Publishing. Configure the trusted publisher for this repository and the `release.yml` workflow on npmjs.com once, then approve the staged version on npm.
+The optional workflow `.github/workflows/release.yml` (Actions → **Release to npm** → Run workflow) runs the tests and stages a release with provenance through npm Trusted Publishing. Configure the trusted publisher once on npmjs.com: package **Settings → Trusted Publisher → GitHub Actions**, user `makhammadzhanov`, repository `cmdc-web`, workflow filename `release.yml`, environment left empty. Then run the workflow and approve the staged version on npmjs.com or with `npm stage list` / `npm stage approve <id>`.
 
 ## Contributing
 

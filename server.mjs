@@ -41,6 +41,11 @@ const TRASH_DIR = path.join(DATA_DIR, 'trash');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
+let WEB_VERSION = '0.0.0';
+try { WEB_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || '0.0.0'; } catch {}
+const OPEN_ON_START = process.argv.includes('--open') || process.env.CMDC_WEB_OPEN === '1';
+const NO_UPDATE_CHECK = process.env.CMDC_WEB_NO_UPDATE_CHECK === '1' || process.argv.includes('--no-update-check');
+const UPDATE_URL = process.env.CMDC_WEB_UPDATE_URL || 'https://registry.npmjs.org/cmdc-web/latest';
 
 fs.mkdirSync(CHATS_DIR, { recursive: true });
 fs.mkdirSync(TRASH_DIR, { recursive: true });
@@ -2193,6 +2198,36 @@ function lanAddresses() {
   return out;
 }
 
+function openBrowser(url) {
+  try {
+    let cmd, args;
+    if (process.platform === 'win32') { cmd = 'cmd'; args = ['/c', 'start', '', url]; }
+    else if (process.platform === 'darwin') { cmd = 'open'; args = [url]; }
+    else { cmd = 'xdg-open'; args = [url]; }
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch {}
+}
+function cmpVersions(a, b) {
+  const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const x = pa[i] || 0, y = pb[i] || 0; if (x !== y) return x - y; }
+  return 0;
+}
+async function checkForUpdates() {
+  try {
+    const res = await fetch(UPDATE_URL, { signal: AbortSignal.timeout(2500), headers: { Accept: 'application/json' } });
+    if (!res.ok) return;
+    const j = await res.json();
+    const latest = j && j.version;
+    if (latest && cmpVersions(latest, WEB_VERSION) > 0) {
+      console.log('');
+      console.log('Update available: cmdc-web ' + WEB_VERSION + ' -> ' + latest);
+      console.log('  npm install -g cmdc-web@latest');
+    }
+  } catch {}
+}
+
 server.listen(PORT, HOST, () => {
   assignProjectsToChats();
   setInterval(() => { tickSchedules().catch(() => {}); }, 30 * 1000);
@@ -2238,4 +2273,6 @@ server.listen(PORT, HOST, () => {
   console.log(`cmdc-web (ACP v2) listening on http://${HOST}:${PORT}`);
   console.log(`token: configured (source: ${TOKEN_SOURCE})`);
   console.log(`cmdc entry: ${CMDC_ENTRY}`);
+  if (OPEN_ON_START) openBrowser('http://127.0.0.1:' + PORT + '/');
+  if (!NO_UPDATE_CHECK) checkForUpdates();
 });
