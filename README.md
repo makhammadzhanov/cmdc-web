@@ -58,7 +58,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 
 **Interface**
 - Light and dark themes (🌙/☀️ toggle), CSS-token based design system
-- Bilingual interface: Russian and English, switch with the `EN`/`RU` button in the sidebar footer (choice is saved in the browser)
+- Bilingual interface: Russian and English; defaults to the browser language (`ru*` → Russian, otherwise English), switch with the `EN`/`RU` button in the sidebar footer (choice is saved in the browser)
 - Responsive: mobile sidebar, bottom sheets for panels and modals, safe-area, installable PWA
 - Keyboard shortcuts: `Ctrl+K` search, `Ctrl+F` in-chat search, `Ctrl+N` new chat, `Ctrl+/` focus input, `Esc` close
 - Multiple servers: built-in hub that proxies API and streaming to other instances

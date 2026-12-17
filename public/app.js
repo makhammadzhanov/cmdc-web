@@ -5,7 +5,16 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const LANGS = { ru, en };
-const LANG = (() => { try { return localStorage.getItem('cmdc_lang') === 'en' ? 'en' : 'ru'; } catch { return 'ru'; } })();
+const LANG = (() => {
+  try {
+    const saved = localStorage.getItem('cmdc_lang');
+    if (saved === 'en' || saved === 'ru') return saved;
+  } catch {}
+  try {
+    const nav = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
+    return nav.startsWith('ru') ? 'ru' : 'en';
+  } catch { return 'ru'; }
+})();
 const STRINGS = LANGS[LANG] || ru;
 
 function t(key, vars) {
