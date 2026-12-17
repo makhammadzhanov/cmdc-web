@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,18 +99,47 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
   try {
     const projectDir = path.join(server.base, 'features-project');
     fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'note.txt'), 'one\ntwo\n');
+    execSync('git init -q', { cwd: projectDir, stdio: 'ignore' });
+    execSync('git -c user.email=t@t -c user.name=t add note.txt', { cwd: projectDir, stdio: 'ignore' });
+    execSync('git -c user.email=t@t -c user.name=t commit -q -m init', { cwd: projectDir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(projectDir, 'note.txt'), 'one\nTWO\nthree\n');
     const pj = await api(server, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Features Project' }) });
     const pid = pj.json.project.id;
     const first = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Older Chat', model: 'acme/stub-model' }) })).json.chat;
     await delay(30);
     const code = 'const answer = 42;\n// comment\nconsole.log("hello", answer);';
-    const md = 'Code:\n\n```js\n' + code + '\n```\n';
+    const md = [
+      'Code:',
+      '',
+      '```js',
+      code,
+      '```',
+      '',
+      '| Name | Value |',
+      '| --- | ---: |',
+      '| alpha | **1** |',
+      '| beta | 2 |',
+      '',
+      '- [x] done task',
+      '- [ ] open task',
+      '- parent',
+      '  - child',
+      '    - grandchild',
+      '',
+      '```diff',
+      '--- a.txt',
+      '+++ a.txt',
+      '-old',
+      '+new',
+      '```',
+    ].join('\n') + '\n';
     const now = Date.now();
     const ev = [
       { ts: now - 3000, kind: 'user', text: 'Show code' },
       { ts: now - 2000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: 1 } } },
       { ts: now - 1900, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: md } } },
-      { ts: now - 1850, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_queued', toolCallId: 't1', toolName: 'read', input: { file_path: 'big.txt' } } } },
+      { ts: now - 1850, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_queued', toolCallId: 't1', toolName: 'read', input: { file_path: 'big.txt' }, diffs: [{ path: 'a.txt', oldText: 'line1\nold', newText: 'line1\nnew' }] } } },
       { ts: now - 1840, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_completed', toolCallId: 't1', toolName: 'read', result: [{ text: 'x'.repeat(9000) }] } } },
       { ts: now - 1800, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: 1 } } },
       { ts: now - 1700, kind: 'cmdc', payload: { type: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0 }, durationMs: 50, finalText: md } },
@@ -174,11 +203,41 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
 
     await evaluate(`document.querySelector('#chatList .chat-item[data-id="${first.id}"]').click()`);
     await delay(1700);
-    const codeUi = await evaluate(`({ wraps: document.querySelectorAll('.code-wrap').length, lang: document.querySelector('.code-wrap .code-lang')?.textContent, kw: document.querySelectorAll('.code-wrap .tok-kw').length, btn: document.querySelector('.code-wrap .code-copy')?.textContent })`);
-    assert.equal(codeUi.wraps, 1);
+    const codeUi = await evaluate(`({ wraps: document.querySelectorAll('.code-wrap').length, langs: [...document.querySelectorAll('.code-wrap .code-lang')].map((x) => x.textContent), lang: document.querySelector('.code-wrap .code-lang')?.textContent, kw: document.querySelectorAll('.code-wrap .tok-kw').length, btn: document.querySelector('.code-wrap .code-copy')?.textContent })`);
+    assert.equal(codeUi.wraps, 2);
+    assert.deepEqual(codeUi.langs, ['js', 'diff']);
     assert.equal(codeUi.lang, 'js');
     assert.ok(codeUi.kw >= 1);
     assert.match(codeUi.btn, /Copy/);
+
+    const mdUi = await evaluate(`({
+      tableRows: document.querySelectorAll('#messages .md-table tbody tr').length,
+      ths: [...document.querySelectorAll('#messages .md-table th')].map((x) => x.textContent),
+      right: document.querySelector('#messages .md-table tbody tr').children[1].style.textAlign,
+      tasks: [...document.querySelectorAll('#messages .md-task input')].map((x) => x.checked),
+      nested: document.querySelectorAll('#messages .md li ul li ul li').length,
+      diffAdds: document.querySelectorAll('#messages .code-wrap .dl.a').length,
+      diffDels: document.querySelectorAll('#messages .code-wrap .dl.d').length,
+      codeBtns: document.querySelectorAll('#messages .code-wrap .code-btn').length,
+    })`);
+    assert.equal(mdUi.tableRows, 2);
+    assert.deepEqual(mdUi.ths, ['Name', 'Value']);
+    assert.equal(mdUi.right, 'right');
+    assert.deepEqual(mdUi.tasks, [true, false]);
+    assert.equal(mdUi.nested, 1);
+    assert.equal(mdUi.diffAdds, 1);
+    assert.equal(mdUi.diffDels, 1);
+    assert.equal(mdUi.codeBtns, 2);
+    await evaluate(`document.querySelector('#messages .code-wrap [data-wrap-code]').click()`);
+    await delay(150);
+    const wrapUi = await evaluate(`({ wrapped: document.querySelectorAll('#messages .code-wrap.wrap').length, ls: localStorage.getItem('cmdc_codewrap') })`);
+    assert.equal(wrapUi.wrapped, 2);
+    assert.equal(wrapUi.ls, '1');
+    await evaluate(`document.querySelector('#messages .code-wrap [data-wrap-code]').click()`);
+    await delay(150);
+    const wrapOff = await evaluate(`({ wrapped: document.querySelectorAll('#messages .code-wrap.wrap').length, ls: localStorage.getItem('cmdc_codewrap') })`);
+    assert.equal(wrapOff.wrapped, 0);
+    assert.equal(wrapOff.ls, '0');
 
     await evaluate(`document.querySelector('#messages .blk.tool .tool-head').click()`);
     await delay(300);
@@ -190,6 +249,36 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     const toolFull = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);
     assert.ok(!toolFull.more);
     assert.equal(toolFull.len, 9000);
+
+    const diffUi1 = await evaluate(`({ diffs: document.querySelectorAll('#messages .diff').length, lines: document.querySelectorAll('#messages .diff .diff-lines .dl').length, split: !!document.querySelector('#messages .diff [data-diff-split]'), pathBtn: !!document.querySelector('#messages .diff [data-copy-diff-path]'), copyBtn: !!document.querySelector('#messages .diff [data-copy-diff]') })`);
+    assert.equal(diffUi1.diffs, 1);
+    assert.ok(diffUi1.lines >= 3);
+    assert.ok(diffUi1.split && diffUi1.pathBtn && diffUi1.copyBtn);
+    await evaluate(`document.querySelector('#messages .diff [data-diff-split]').click()`);
+    await delay(400);
+    const diffUi2 = await evaluate(`({ sbs: document.querySelectorAll('#messages .diff-split .sbs-row').length, a: document.querySelectorAll('#messages .diff-split .sbs-cell.a').length, d: document.querySelectorAll('#messages .diff-split .sbs-cell.d').length })`);
+    assert.ok(diffUi2.sbs >= 2);
+    assert.equal(diffUi2.d, 1);
+    assert.equal(diffUi2.a, 1);
+    await evaluate(`document.querySelector('#messages .diff [data-diff-split]').click()`);
+    await delay(400);
+
+    await evaluate(`document.querySelector('#gitBtn').click()`);
+    await delay(900);
+    await evaluate(`document.querySelector('#gitFiles .git-file')?.click()`);
+    await delay(900);
+    const gitUi1 = await evaluate(`({ files: document.querySelectorAll('#gitFiles .git-file').length, add: document.querySelectorAll('#gitDiff .gdl.a').length, del: document.querySelectorAll('#gitDiff .gdl.d').length })`);
+    assert.equal(gitUi1.files, 1);
+    assert.equal(gitUi1.add, 2);
+    assert.equal(gitUi1.del, 1);
+    await evaluate(`document.querySelector('#gitDiff [data-git-split]').click()`);
+    await delay(300);
+    const gitUi2 = await evaluate(`({ rows: document.querySelectorAll('#gitDiff .git-split .sbs-row').length, a: document.querySelectorAll('#gitDiff .sbs-cell.a').length, d: document.querySelectorAll('#gitDiff .sbs-cell.d').length })`);
+    assert.ok(gitUi2.rows >= 2);
+    assert.equal(gitUi2.a, 2);
+    assert.equal(gitUi2.d, 1);
+    await evaluate(`document.querySelector('#gitClose').click()`);
+    await delay(200);
 
     await evaluate(`document.querySelector('#chatList .chat-item[data-id="${big.id}"]').click()`);
     await delay(1600);

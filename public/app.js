@@ -213,6 +213,13 @@ const CODE_KW = {
   rust: new Set('fn let mut const static struct enum impl trait pub use mod match if else for while loop return break continue async await move ref self Self Some None Ok Err true false'.split(' ')),
   sql: new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE JOIN LEFT RIGHT INNER ON GROUP BY ORDER LIMIT OFFSET AS AND OR NOT NULL CREATE TABLE ALTER DROP'.split(' ')),
   c: new Set('int char float double void long short unsigned signed struct union enum typedef const static return if else for while do switch case break continue sizeof include define true false new delete class public private protected virtual override async await try catch throw bool string auto namespace using'.split(' ')),
+  ruby: new Set('def end class module if elsif else unless while do return require attr_accessor puts true false nil self yield begin rescue ensure raise'.split(' ')),
+  lua: new Set('function end local if then else elseif for in do while repeat until return true false nil and or not break'.split(' ')),
+  ps: new Set('function param begin end process if else elseif foreach for while switch return try catch finally throw break continue $TRUE $FALSE $NULL'.split(' ')),
+  r: new Set('function if else for while repeat return library require TRUE FALSE NULL NA break next'.split(' ')),
+  perl: new Set('my our sub if elsif else unless while for foreach return use package require last next die warn print'.split(' ')),
+  docker: new Set('FROM RUN CMD COPY ADD ENV EXPOSE WORKDIR ENTRYPOINT VOLUME USER ARG LABEL HEALTHCHECK SHELL AS'.split(' ')),
+  yml: new Set('true false null yes no on off'.split(' ')),
 };
 function codeLangInfo(lang) {
   const l = String(lang || '').trim().toLowerCase();
@@ -220,7 +227,14 @@ function codeLangInfo(lang) {
   if (/^(py|python)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.py };
   if (/^(json|jsonc)$/.test(l)) return { line: null, block: null, template: false, kw: CODE_KW.json };
   if (/^(sh|bash|zsh|shell|console|fish)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.sh };
-  if (/^(yml|yaml|toml|ini)$/.test(l)) return { line: '#', block: null, template: false, kw: new Set() };
+  if (/^(yml|yaml|toml|ini)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.yml };
+  if (/^(rb|ruby)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.ruby };
+  if (/^(lua)$/.test(l)) return { line: '--', block: ['--[[', ']]'], template: false, kw: CODE_KW.lua };
+  if (/^(ps1|powershell|pwsh)$/.test(l)) return { line: '#', block: ['<#', '#>'], template: false, kw: CODE_KW.ps, ci: true };
+  if (/^(r)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.r };
+  if (/^(pl|perl|pm)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.perl };
+  if (/^(dockerfile|docker)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.docker, ci: true };
+  if (/^(env|properties|conf|cfg)$/.test(l)) return { line: '#', block: null, template: false, kw: new Set() };
   if (/^(css|scss|less)$/.test(l)) return { line: null, block: ['/*', '*/'], template: false, kw: new Set() };
   if (/^(html|xml|svg)$/.test(l)) return { line: null, block: ['<!--', '-->'], template: false, kw: new Set() };
   if (/^(go|golang)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: true, kw: CODE_KW.go };
@@ -283,10 +297,60 @@ function highlightCode(code, lang) {
   }
   return out;
 }
+let codeWrap = false;
+try { codeWrap = localStorage.getItem('cmdc_codewrap') === '1'; } catch {}
+function diffCodeHtml(code) {
+  return String(code || '').split('\n').map((l) => {
+    let cls = '';
+    if (/^(\+\+\+|---|@@|diff |index )/.test(l)) cls = 'ctx';
+    else if (l.startsWith('+')) cls = 'a';
+    else if (l.startsWith('-')) cls = 'd';
+    return '<span class="dl' + (cls ? ' ' + cls : '') + '">' + esc(l) + '</span>';
+  }).join('');
+}
 function codeBlockHtml(entry) {
   const lang = String(entry.lang || '').trim().slice(0, 24) || 'text';
   const code = entry.code || '';
-  return '<div class="code-wrap"><div class="code-head"><span class="code-lang">' + esc(lang) + '</span><button type="button" class="code-copy" data-copy-code="1">⧉ ' + esc(t('copy')) + '</button></div><pre class="code"><code>' + highlightCode(code, lang) + '</code></pre></div>';
+  const isDiff = /^(diff|patch)$/i.test(lang);
+  const body = isDiff ? diffCodeHtml(code) : highlightCode(code, lang);
+  return '<div class="code-wrap' + (codeWrap ? ' wrap' : '') + '"><div class="code-head"><span class="code-lang">' + esc(lang) + '</span><span class="code-actions"><button type="button" class="code-btn" data-wrap-code="1" title="' + esc(t('wrapLines')) + '">↵ ' + esc(t('wrapLines')) + '</button><button type="button" class="code-copy" data-copy-code="1">⧉ ' + esc(t('copy')) + '</button></span></div><pre class="code"><code>' + body + '</code></pre></div>';
+}
+function splitTableRow(line) {
+  let s = String(line || '').trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+}
+function isTableSep(line) {
+  const s = String(line || '').trim();
+  if (!s.includes('-') || !s.includes('|')) return false;
+  return /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(s);
+}
+function buildListHtml(items, inline) {
+  let pos = 0;
+  const taskRe = /^\[([ xX])\]\s+(.*)$/;
+  const itemInner = (text) => {
+    const tm = text.match(taskRe);
+    if (tm) {
+      const done = tm[1].toLowerCase() === 'x';
+      return { cls: ' class="task' + (done ? ' done' : '') + '"', html: '<label class="md-task"><input type="checkbox" disabled' + (done ? ' checked' : '') + '><span>' + inline(tm[2]) + '</span></label>' };
+    }
+    return { cls: '', html: inline(text) };
+  };
+  const build = (minIndent) => {
+    const ordered = items[pos].ordered;
+    let html = ordered ? '<ol>' : '<ul>';
+    while (pos < items.length && items[pos].indent >= minIndent) {
+      const it = items[pos];
+      pos++;
+      const inner = itemInner(it.text);
+      html += '<li' + inner.cls + '>' + inner.html;
+      if (pos < items.length && items[pos].indent > it.indent) html += build(items[pos].indent);
+      html += '</li>';
+    }
+    return html + (ordered ? '</ol>' : '</ul>');
+  };
+  return build(items[0].indent);
 }
 function md(src) {
   const codes = [];
@@ -300,28 +364,70 @@ function md(src) {
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const lines = s.split('\n');
-  let out = '', list = null, para = [];
+  let out = '', para = [];
   const flushPara = () => { if (para.length) { out += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
-  const closeList = () => { if (list) { out += '</' + list + '>'; list = null; } };
-  for (const raw of lines) {
+  const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
     const t = raw.trim();
     const ph = t.match(/^\u0000(\d+)\u0000$/);
-    if (ph) { flushPara(); closeList(); out += codeBlockHtml(codes[+ph[1]]); continue; }
-    if (!t) { flushPara(); closeList(); continue; }
+    if (ph) { flushPara(); out += codeBlockHtml(codes[+ph[1]]); continue; }
+    if (!t) { flushPara(); continue; }
     const h = t.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { flushPara(); closeList(); out += '<div class="md-h md-h' + h[1].length + '">' + inline(h[2]) + '</div>'; continue; }
-    const ul = raw.match(/^\s*[-*+]\s+(.*)$/);
-    if (ul) { flushPara(); if (list !== 'ul') { closeList(); out += '<ul>'; list = 'ul'; } out += '<li>' + inline(ul[1]) + '</li>'; continue; }
-    const ol = raw.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (ol) { flushPara(); if (list !== 'ol') { closeList(); out += '<ol>'; list = 'ol'; } out += '<li>' + inline(ol[1]) + '</li>'; continue; }
+    if (h) { flushPara(); out += '<div class="md-h md-h' + h[1].length + '">' + inline(h[2]) + '</div>'; continue; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { flushPara(); out += '<hr>'; continue; }
+    if (t.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flushPara();
+      const head = splitTableRow(t);
+      const sep = splitTableRow(lines[i + 1]);
+      const aligns = head.map((_, k) => {
+        const c = sep[k] || '';
+        if (/^:-+:$/.test(c)) return 'center';
+        if (/-+:$/.test(c)) return 'right';
+        if (/^:-+/.test(c)) return 'left';
+        return '';
+      });
+      i++;
+      let html = '<div class="md-table-wrap"><table class="md-table"><thead><tr>' + head.map((c, k) => '<th' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>';
+      while (i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|')) {
+        i++;
+        const cells = splitTableRow(lines[i]);
+        html += '<tr>' + head.map((_, k) => '<td' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + inline(cells[k] || '') + '</td>').join('') + '</tr>';
+      }
+      out += html + '</tbody></table></div>';
+      continue;
+    }
+    if (listRe.test(raw)) {
+      flushPara();
+      const items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(listRe);
+        if (!m) break;
+        items.push({ indent: m[1].replace(/\t/g, '    ').length, ordered: /\d/.test(m[2]), text: m[3] });
+        i++;
+      }
+      i--;
+      out += buildListHtml(items, inline);
+      continue;
+    }
     const bq = raw.match(/^\s*>\s?(.*)$/);
-    if (bq) { flushPara(); closeList(); out += '<blockquote>' + inline(bq[1]) + '</blockquote>'; continue; }
-    closeList();
+    if (bq) {
+      flushPara();
+      const q = [bq[1]];
+      while (i + 1 < lines.length) {
+        const m2 = lines[i + 1].match(/^\s*>\s?(.*)$/);
+        if (!m2) break;
+        q.push(m2[1]); i++;
+      }
+      out += '<blockquote>' + q.map(inline).join('<br>') + '</blockquote>';
+      continue;
+    }
     para.push(raw);
   }
-  flushPara(); closeList();
+  flushPara();
   out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => codeBlockHtml(codes[+i]));
   return out;
 }
@@ -527,16 +633,140 @@ function diffCounts(d) {
   if (d.oldText) dels = d.oldText.split('\n').length;
   return { adds, dels };
 }
-function renderDiff(d) {
-  let h = '<div class="diff"><div class="diff-path">' + esc(d.path || 'file') + '</div>';
-  if (d.oldText != null && d.oldText !== '') {
-    h += '<pre class="diff-lines">' + d.oldText.split('\n').map((l) => '<span class="dl del">- ' + esc(l) + '</span>').join('') + '</pre>';
+let diffSplit = false;
+try { diffSplit = localStorage.getItem('cmdc_diff_split') === '1'; } catch {}
+function lcsDiffOps(a, b) {
+  let pre = 0, suf = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  const ops = [];
+  for (let i = 0; i < pre; i++) ops.push(['=', a[i]]);
+  const am = a.slice(pre, a.length - suf), bm = b.slice(pre, b.length - suf);
+  if (am.length * bm.length > 400000) {
+    for (const line of am) ops.push(['-', line]);
+    for (const line of bm) ops.push(['+', line]);
+  } else {
+    const n = am.length, m = bm.length, w = m + 1;
+    const dp = new Int32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * w + j] = am[i] === bm[j] ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (am[i] === bm[j]) { ops.push(['=', am[i]]); i++; j++; }
+      else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { ops.push(['-', am[i]]); i++; }
+      else { ops.push(['+', bm[j]]); j++; }
+    }
+    while (i < n) ops.push(['-', am[i++]]);
+    while (j < m) ops.push(['+', bm[j++]]);
   }
-  if (d.newText != null && d.newText !== '') {
-    h += '<pre class="diff-lines">' + d.newText.split('\n').map((l) => '<span class="dl add">+ ' + esc(l) + '</span>').join('') + '</pre>';
+  for (let i = a.length - suf; i < a.length; i++) ops.push(['=', a[i]]);
+  return ops;
+}
+function opsToRows(ops) {
+  const rows = [];
+  let i = 0;
+  while (i < ops.length) {
+    if (ops[i][0] === '=') { rows.push({ l: { text: ops[i][1] }, r: { text: ops[i][1] } }); i++; continue; }
+    const dels = [], adds = [];
+    while (i < ops.length && ops[i][0] !== '=') { if (ops[i][0] === '-') dels.push(ops[i][1]); else adds.push(ops[i][1]); i++; }
+    const n = Math.max(dels.length, adds.length);
+    for (let k = 0; k < n; k++) {
+      rows.push({ l: k < dels.length ? { text: dels[k], cls: 'd' } : null, r: k < adds.length ? { text: adds[k], cls: 'a' } : null });
+    }
+  }
+  return rows;
+}
+function splitCell(side) {
+  if (!side) return '<div class="sbs-cell empty"></div>';
+  return '<div class="sbs-cell' + (side.cls ? ' ' + side.cls : '') + '">' + (side.no != null ? '<span class="sbs-no">' + side.no + '</span>' : '') + '<span class="sbs-txt">' + esc(side.text) + '</span></div>';
+}
+function renderSplitRows(rows, withHead = true) {
+  let h = '<div class="sbs">';
+  if (withHead) h += '<div class="sbs-head"><span>' + esc(t('oldVersion')) + '</span><span>' + esc(t('newVersion')) + '</span></div>';
+  for (const r of rows) h += '<div class="sbs-row">' + splitCell(r.l) + splitCell(r.r) + '</div>';
+  return h + '</div>';
+}
+function unifiedToRows(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const rows = [];
+  let oldNo = 0, newNo = 0, del = [], add = [];
+  const flush = () => {
+    const n = Math.max(del.length, add.length);
+    for (let k = 0; k < n; k++) rows.push({ l: k < del.length ? del[k] : null, r: k < add.length ? add[k] : null });
+    del = []; add = [];
+  };
+  for (const line of lines) {
+    const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
+    if (m) { flush(); oldNo = +m[1]; newNo = +m[2]; rows.push({ sep: line }); continue; }
+    if (/^(diff --git |index |--- |\+\+\+ |new file mode|deleted file mode|similarity index|rename from|rename to|old mode|new mode)/.test(line)) { flush(); rows.push({ meta: line }); continue; }
+    if (line.startsWith('-')) { del.push({ no: oldNo++, text: line.slice(1), cls: 'd' }); continue; }
+    if (line.startsWith('+')) { add.push({ no: newNo++, text: line.slice(1), cls: 'a' }); continue; }
+    flush();
+    const body = line.startsWith(' ') ? line.slice(1) : line;
+    rows.push({ l: { no: oldNo++, text: body }, r: { no: newNo++, text: body } });
+  }
+  flush();
+  return rows;
+}
+function renderUnifiedRows(rows) {
+  let h = '<div class="sbs"><div class="sbs-head"><span>' + esc(t('oldVersion')) + '</span><span>' + esc(t('newVersion')) + '</span></div>';
+  for (const r of rows) {
+    if (r.sep != null) { h += '<div class="sbs-sep">' + esc(r.sep) + '</div>'; continue; }
+    if (r.meta != null) { h += '<div class="sbs-meta">' + esc(r.meta) + '</div>'; continue; }
+    h += '<div class="sbs-row">' + splitCell(r.l) + splitCell(r.r) + '</div>';
+  }
+  return h + '</div>';
+}
+function diffToText(d) {
+  const path = d.path || 'file';
+  const oldT = d.oldText != null ? String(d.oldText) : '';
+  const newT = d.newText != null ? String(d.newText) : '';
+  const ops = lcsDiffOps(oldT === '' ? [] : oldT.split('\n'), newT === '' ? [] : newT.split('\n'));
+  let out = '--- ' + path + '\n+++ ' + path + '\n';
+  for (const [op, line] of ops) out += (op === '=' ? ' ' : op) + line + '\n';
+  return out;
+}
+function renderDiff(d, mi, bi, di) {
+  const path = d.path || 'file';
+  let h = '<div class="diff"' + (mi != null ? ' data-diff-mi="' + mi + '" data-diff-bi="' + bi + '" data-diff-di="' + di + '"' : '') + '>';
+  h += '<div class="diff-head"><span class="diff-path">' + esc(path) + '</span><span class="diff-actions">'
+    + '<button type="button" class="diff-btn" data-copy-diff-path="1" title="' + esc(t('copyPath')) + '">⧉ ' + esc(t('path')) + '</button>'
+    + '<button type="button" class="diff-btn" data-copy-diff="1" title="' + esc(t('copyDiff')) + '">⧉ diff</button>'
+    + '<button type="button" class="diff-btn' + (diffSplit ? ' on' : '') + '" data-diff-split="1" title="' + esc(t('sideBySide')) + '">⇄</button>'
+    + '</span></div>';
+  if (diffSplit) {
+    const oldT = d.oldText, newT = d.newText;
+    let rows = [];
+    if ((oldT == null || oldT === '') && (newT == null || newT === '')) rows = [];
+    else if (oldT == null || oldT === '') rows = String(newT).split('\n').map((line) => ({ l: null, r: { text: line, cls: 'a' } }));
+    else if (newT == null || newT === '') rows = String(oldT).split('\n').map((line) => ({ l: { text: line, cls: 'd' }, r: null }));
+    else rows = opsToRows(lcsDiffOps(String(oldT).split('\n'), String(newT).split('\n')));
+    h += '<div class="diff-split">' + renderSplitRows(rows) + '</div>';
+  } else {
+    if (d.oldText != null && d.oldText !== '') {
+      h += '<pre class="diff-lines">' + d.oldText.split('\n').map((l) => '<span class="dl del">- ' + esc(l) + '</span>').join('') + '</pre>';
+    }
+    if (d.newText != null && d.newText !== '') {
+      h += '<pre class="diff-lines">' + d.newText.split('\n').map((l) => '<span class="dl add">+ ' + esc(l) + '</span>').join('') + '</pre>';
+    }
   }
   h += '</div>';
   return h;
+}
+function diffRef(el) {
+  if (!el) return null;
+  const mi = +el.dataset.diffMi, bi = +el.dataset.diffBi, di = +el.dataset.diffDi;
+  const b = msgs[mi] && msgs[mi].blocks && msgs[mi].blocks[bi];
+  return b && b.diffs ? b.diffs[di] : null;
+}
+function toggleDiffSplit() {
+  diffSplit = !diffSplit;
+  try { localStorage.setItem('cmdc_diff_split', diffSplit ? '1' : '0'); } catch {}
+  renderGitDiff();
+  scheduleRender();
 }
 function renderInteraction(b) {
   const tc = b.toolCall || {};
@@ -620,7 +850,7 @@ function renderAssistant(m, mi) {
       html += '<div class="blk tool ' + esc(b.status) + '"><div class="tool-head" data-mi="' + mi + '" data-bi="' + bi + '"><span class="tdot"></span><span class="tname">' + esc(b.name) + '</span><span class="tsum">' + esc(toolSummary(b)) + '</span>' + dstat + '<span class="tstat">' + stat + '</span></div>';
       if (b.open) {
         html += '<div class="tool-body">';
-        if (b.diffs && b.diffs.length) for (const d of b.diffs) html += renderDiff(d);
+        if (b.diffs && b.diffs.length) for (let di = 0; di < b.diffs.length; di++) html += renderDiff(b.diffs[di], mi, bi, di);
         const toolBlock = (label, text) => {
           const s = String(text ?? '');
           if (s.length <= TOOL_TEXT_LIMIT || b.full) return '<div class="lbl">' + label + '</div><pre>' + esc(s) + '</pre>';
@@ -931,6 +1161,28 @@ $('#messages').addEventListener('click', async (e) => {
     const [fmi, fbi] = toolFull.dataset.toolFull.split(':').map(Number);
     const b = msgs[fmi] && msgs[fmi].blocks && msgs[fmi].blocks[fbi];
     if (b) { b.full = true; scheduleRender(); }
+    return;
+  }
+  const wrapBtn = e.target.closest('[data-wrap-code]');
+  if (wrapBtn) {
+    codeWrap = !codeWrap;
+    try { localStorage.setItem('cmdc_codewrap', codeWrap ? '1' : '0'); } catch {}
+    for (const w of document.querySelectorAll('.code-wrap')) w.classList.toggle('wrap', codeWrap);
+    return;
+  }
+  if (e.target.closest('[data-diff-split]')) { toggleDiffSplit(); return; }
+  const copyPathBtn = e.target.closest('[data-copy-diff-path]');
+  if (copyPathBtn) {
+    const p = copyPathBtn.closest('.diff')?.querySelector('.diff-path')?.textContent || '';
+    const ok = await copyText(p);
+    toast(ok ? t('copied') : t('failedToCopy'));
+    return;
+  }
+  const copyDiffBtn = e.target.closest('[data-copy-diff]');
+  if (copyDiffBtn) {
+    const ref = diffRef(copyDiffBtn.closest('.diff'));
+    const ok = await copyText(ref ? diffToText(ref) : '');
+    toast(ok ? t('copied') : t('failedToCopy'));
     return;
   }
   const codeCopy = e.target.closest('[data-copy-code]');
@@ -2505,8 +2757,10 @@ function gitStatusInfo(xy) {
   if (xy.includes('M')) return { label: 'M', cls: 'mod' };
   return { label: xy.trim() || '?', cls: 'mod' };
 }
+let gitDiffText = '';
 function renderUnifiedDiff(text) {
   if (!text.trim()) return '<div class="git-empty">' + t('noChanges') + '</div>';
+  if (diffSplit) return '<div class="git-split">' + renderUnifiedRows(unifiedToRows(text)) + '</div>';
   const lines = text.split(/\r?\n/);
   const html = lines.map((l) => {
     let cls = '';
@@ -2517,6 +2771,15 @@ function renderUnifiedDiff(text) {
     return '<span class="gdl ' + cls + '">' + esc(l) + '</span>';
   }).join('');
   return '<pre>' + html + '</pre>';
+}
+function renderGitDiff() {
+  const el = $('#gitDiff');
+  if (!el) return;
+  el.innerHTML = '<div class="diff git-diff-head"><div class="diff-head"><span class="diff-path">' + esc(gitSelected) + '</span><span class="diff-actions">'
+    + '<button type="button" class="diff-btn" data-git-copy-path="1" title="' + esc(t('copyPath')) + '">⧉ ' + esc(t('path')) + '</button>'
+    + '<button type="button" class="diff-btn" data-git-copy-diff="1" title="' + esc(t('copyDiff')) + '">⧉ diff</button>'
+    + '<button type="button" class="diff-btn' + (diffSplit ? ' on' : '') + '" data-git-split="1" title="' + esc(t('sideBySide')) + '">⇄</button>'
+    + '</span></div></div>' + renderUnifiedDiff(gitDiffText);
 }
 let gitSelected = '';
 async function loadGit() {
@@ -2547,8 +2810,22 @@ $('#gitFiles').addEventListener('click', async (e) => {
   $('#gitDiff').innerHTML = '<div class="git-empty">' + t('loadingDiff') + '</div>';
   try {
     const j = await hapi('/chats/' + currentChatId + '/gitdiff?path=' + encodeURIComponent(gitSelected));
-    $('#gitDiff').innerHTML = '<div class="git-empty" style="word-break:break-all">' + esc(gitSelected) + '</div>' + renderUnifiedDiff(j.diff || '');
-  } catch (err) { $('#gitDiff').innerHTML = '<div class="git-empty">' + esc(err.message) + '</div>'; }
+    gitDiffText = j.diff || '';
+    renderGitDiff();
+  } catch (err) { gitDiffText = ''; $('#gitDiff').innerHTML = '<div class="git-empty">' + esc(err.message) + '</div>'; }
+});
+$('#gitDiff').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-git-copy-path]')) {
+    const ok = await copyText(gitSelected);
+    toast(ok ? t('copied') : t('failedToCopy'));
+    return;
+  }
+  if (e.target.closest('[data-git-copy-diff]')) {
+    const ok = await copyText(gitDiffText);
+    toast(ok ? t('copied') : t('failedToCopy'));
+    return;
+  }
+  if (e.target.closest('[data-git-split]')) { toggleDiffSplit(); return; }
 });
 $('#gitCommit').onclick = async () => {
   if (!currentChatId) return;
