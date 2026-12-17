@@ -258,6 +258,8 @@ cmdc-web/
 
 Run with `npm start` (or `node server.mjs`). No build step and no runtime dependencies.
 
+Smoke tests use the built-in Node test runner (`npm test`): API tests run with a bundled cmdc stub, and the UI test uses a local Chrome/Chromium when available (skipped otherwise).
+
 ## Contributing
 
 Issues and pull requests are welcome. Please keep changes focused, test them locally (Windows/Linux), and describe user-visible changes.

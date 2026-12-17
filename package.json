@@ -25,7 +25,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test test/api.test.mjs test/ui.test.mjs"
   },
   "keywords": [
     "command-code",
