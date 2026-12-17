@@ -103,7 +103,6 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     const pid = pj.json.project.id;
     const first = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Older Chat', model: 'acme/stub-model' }) })).json.chat;
     await delay(30);
-    const second = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Newer Chat' }) })).json.chat;
     const code = 'const answer = 42;\n// comment\nconsole.log("hello", answer);';
     const md = 'Code:\n\n```js\n' + code + '\n```\n';
     const now = Date.now();
@@ -111,10 +110,26 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
       { ts: now - 3000, kind: 'user', text: 'Show code' },
       { ts: now - 2000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: 1 } } },
       { ts: now - 1900, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: md } } },
+      { ts: now - 1850, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_queued', toolCallId: 't1', toolName: 'read', input: { file_path: 'big.txt' } } } },
+      { ts: now - 1840, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_completed', toolCallId: 't1', toolName: 'read', result: [{ text: 'x'.repeat(9000) }] } } },
       { ts: now - 1800, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: 1 } } },
       { ts: now - 1700, kind: 'cmdc', payload: { type: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0 }, durationMs: 50, finalText: md } },
     ];
     fs.appendFileSync(path.join(server.state, 'data', 'chats', first.id, 'events.ndjson'), ev.map(x => JSON.stringify(x)).join('\n') + '\n');
+
+    const big = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Big Chat' }) })).json.chat;
+    const bigEv = [];
+    let bt = now - 60000;
+    for (let i = 0; i < 120; i++) {
+      bigEv.push({ ts: bt++, kind: 'user', text: 'question ' + i });
+      bigEv.push({ ts: bt++, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: i + 1 } } });
+      bigEv.push({ ts: bt++, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: 'answer ' + i } } });
+      bigEv.push({ ts: bt++, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: i + 1 } } });
+      bigEv.push({ ts: bt++, kind: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1 }, durationMs: 5, finalText: 'answer ' + i });
+    }
+    fs.appendFileSync(path.join(server.state, 'data', 'chats', big.id, 'events.ndjson'), bigEv.map(x => JSON.stringify(x)).join('\n') + '\n');
+
+    const second = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Newer Chat' }) })).json.chat;
 
     const cport = await getFreePort();
     proc = spawn(chromePath, [
@@ -164,6 +179,33 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     assert.equal(codeUi.lang, 'js');
     assert.ok(codeUi.kw >= 1);
     assert.match(codeUi.btn, /Copy/);
+
+    await evaluate(`document.querySelector('#messages .blk.tool .tool-head').click()`);
+    await delay(300);
+    const toolUi = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);
+    assert.ok(toolUi.more, 'large tool output should be collapsed behind a button');
+    assert.ok(toolUi.len <= 6010, 'large tool output should be truncated while collapsed, got ' + toolUi.len);
+    await evaluate(`document.querySelector('#messages .more-btn').click()`);
+    await delay(300);
+    const toolFull = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);
+    assert.ok(!toolFull.more);
+    assert.equal(toolFull.len, 9000);
+
+    await evaluate(`document.querySelector('#chatList .chat-item[data-id="${big.id}"]').click()`);
+    await delay(1600);
+    const win1 = await evaluate(`({ msgs: document.querySelectorAll('#messages .stream .msg').length, earlier: document.querySelector('[data-load-earlier]')?.textContent || '', total: document.querySelectorAll('#messages .stream .msg').length })`);
+    assert.equal(win1.msgs, 80, 'long chat should render only the latest window');
+    assert.match(win1.earlier, /Show earlier \(160\)/);
+    await evaluate(`document.querySelector('[data-load-earlier]').click()`);
+    await delay(400);
+    const win2 = await evaluate(`({ msgs: document.querySelectorAll('#messages .stream .msg').length, earlier: document.querySelector('[data-load-earlier]')?.textContent || '' })`);
+    assert.equal(win2.msgs, 120, 'load earlier should add one page');
+    assert.match(win2.earlier, /Show earlier \(120\)/);
+    await evaluate(`while (document.querySelector('[data-load-earlier]')) document.querySelector('[data-load-earlier]').click();`);
+    await delay(500);
+    const win3 = await evaluate(`({ msgs: document.querySelectorAll('#messages .stream .msg').length, btn: !!document.querySelector('[data-load-earlier]') })`);
+    assert.equal(win3.msgs, 240);
+    assert.equal(win3.btn, false);
 
     await evaluate(`document.querySelector('#modelChip').click()`);
     await delay(1200);

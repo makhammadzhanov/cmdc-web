@@ -68,6 +68,14 @@ let renderScheduled = false;
 let streamEl = null;
 let msgNodes = [];
 let messagesMode = '';
+let renderStart = 0;
+let renderedStart = -1;
+let earlierEl = null;
+let earlierGuardUntil = 0;
+let pendingScrollAnchor = null;
+const RENDER_PAGE = 40;
+const RENDER_INITIAL = 80;
+const TOOL_TEXT_LIMIT = 6000;
 
 let modelsData = null;
 let effortChoices = ['off', 'low', 'high', 'max'];
@@ -599,7 +607,7 @@ function renderAssistant(m, mi) {
     if (b.type === 'thinking') {
       const preview = b.text.replace(/\s+/g, ' ').slice(0, 110);
       const chars = b.text.length;
-      html += '<div class="blk think"><details' + (b.open ? ' open' : '') + '><summary data-mi="' + mi + '" data-bi="' + bi + '"><span class="caret">▸</span><span class="think-label">' + t('thinking') + '</span>' + (b.open ? '' : '<span class="tprev">' + esc(preview) + (b.text.length > 110 ? '…' : '') + '</span>') + '<span class="tcount">' + (chars >= 1000 ? (chars / 1000).toFixed(1) + 'k' : chars) + ' ' + t('chars') + '</span></summary><div class="think-body">' + esc(b.text) + '</div></details></div>';
+      html += '<div class="blk think"><details' + (b.open ? ' open' : '') + '><summary data-mi="' + mi + '" data-bi="' + bi + '"><span class="caret">▸</span><span class="think-label">' + t('thinking') + '</span>' + (b.open ? '' : '<span class="tprev">' + esc(preview) + (b.text.length > 110 ? '…' : '') + '</span>') + '<span class="tcount">' + (chars >= 1000 ? (chars / 1000).toFixed(1) + 'k' : chars) + ' ' + t('chars') + '</span></summary>' + (b.open ? '<div class="think-body">' + esc(b.text) + '</div>' : '') + '</details></div>';
     } else if (b.type === 'text') {
       html += '<div class="blk md">' + md(b.text) + '</div>';
     } else if (b.type === 'tool') {
@@ -613,8 +621,13 @@ function renderAssistant(m, mi) {
       if (b.open) {
         html += '<div class="tool-body">';
         if (b.diffs && b.diffs.length) for (const d of b.diffs) html += renderDiff(d);
-        if (b.input && Object.keys(b.input).length) html += '<div class="lbl">input</div><pre>' + esc(JSON.stringify(b.input, null, 2)) + '</pre>';
-        if (b.result) html += '<div class="lbl">result</div><pre>' + esc(b.result) + '</pre>';
+        const toolBlock = (label, text) => {
+          const s = String(text ?? '');
+          if (s.length <= TOOL_TEXT_LIMIT || b.full) return '<div class="lbl">' + label + '</div><pre>' + esc(s) + '</pre>';
+          return '<div class="lbl">' + label + ' · ' + fmtInt(s.length) + ' ' + t('chars') + '</div><pre>' + esc(s.slice(0, TOOL_TEXT_LIMIT)) + '…</pre><button type="button" class="more-btn" data-tool-full="' + mi + ':' + bi + '">' + t('showMore') + '</button>';
+        };
+        if (b.input && Object.keys(b.input).length) html += toolBlock('input', JSON.stringify(b.input, null, 2));
+        if (b.result) html += toolBlock('result', b.result);
         html += '</div>';
       }
       html += '</div>';
@@ -780,13 +793,31 @@ function render() {
       streamEl.dataset.host = currentHost;
       box.appendChild(streamEl);
       msgNodes = [];
+      earlierEl = null;
+      renderedStart = -1;
+      renderStart = Math.max(0, msgs.length - RENDER_INITIAL);
       messagesMode = 'stream';
     }
-    while (msgNodes.length > msgs.length) {
-      const r = msgNodes.pop();
-      if (r && r.el) r.el.remove();
+    if (renderStart > msgs.length) renderStart = Math.max(0, msgs.length - RENDER_INITIAL);
+    if (renderStart < 0) renderStart = 0;
+    if (renderedStart !== renderStart) {
+      streamEl.textContent = '';
+      earlierEl = null;
+      msgNodes = [];
+      renderedStart = renderStart;
+      if (renderStart > 0) {
+        earlierEl = document.createElement('button');
+        earlierEl.type = 'button';
+        earlierEl.className = 'load-earlier';
+        earlierEl.dataset.loadEarlier = '1';
+        streamEl.appendChild(earlierEl);
+      }
     }
-    for (let i = 0; i < msgs.length; i++) {
+    if (earlierEl) earlierEl.textContent = t('loadEarlier', { n: renderStart });
+    for (const k of Object.keys(msgNodes)) {
+      if (+k >= msgs.length) { const r = msgNodes[k]; if (r && r.el) r.el.remove(); delete msgNodes[k]; }
+    }
+    for (let i = renderStart; i < msgs.length; i++) {
       const html = messageHtml(msgs[i], i);
       const rec = msgNodes[i];
       if (!rec) {
@@ -823,6 +854,12 @@ function render() {
   } else {
     scrollAtBottom = false;
   }
+  if (pendingScrollAnchor) {
+    const a = pendingScrollAnchor;
+    pendingScrollAnchor = null;
+    box.scrollTop = a.prevTop + (box.scrollHeight - a.prevHeight);
+    scrollAtBottom = false;
+  }
   updateScrollDownBtn();
   if (!$('#chatFindBar').classList.contains('hidden')) refreshChatFind(true);
 }
@@ -850,6 +887,7 @@ $('#messages').addEventListener('scroll', () => {
   }
   scrollAtBottom = near;
   if (near) bottomMsgCount = msgs.length;
+  if (box.scrollTop < 160 && renderStart > 0 && Date.now() > earlierGuardUntil && Date.now() >= scrollToBottomUntil && !streaming) loadEarlier();
   updateScrollDownBtn();
 }, { passive: true });
 $('#scrollDownBtn').onclick = () => {
@@ -870,7 +908,31 @@ function scheduleRender() {
   requestAnimationFrame(render);
 }
 
+function loadEarlier() {
+  if (renderStart <= 0 || !currentChatId) return;
+  const box = $('#messages');
+  pendingScrollAnchor = { prevHeight: box.scrollHeight, prevTop: box.scrollTop };
+  renderStart = Math.max(0, renderStart - RENDER_PAGE);
+  earlierGuardUntil = Date.now() + 400;
+  render();
+}
+function expandAllMessages() {
+  if (renderStart <= 0 || !currentChatId) return;
+  const box = $('#messages');
+  pendingScrollAnchor = { prevHeight: box.scrollHeight, prevTop: box.scrollTop };
+  renderStart = 0;
+  render();
+}
+
 $('#messages').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-load-earlier]')) { loadEarlier(); return; }
+  const toolFull = e.target.closest('[data-tool-full]');
+  if (toolFull) {
+    const [fmi, fbi] = toolFull.dataset.toolFull.split(':').map(Number);
+    const b = msgs[fmi] && msgs[fmi].blocks && msgs[fmi].blocks[fbi];
+    if (b) { b.full = true; scheduleRender(); }
+    return;
+  }
   const codeCopy = e.target.closest('[data-copy-code]');
   if (codeCopy) {
     e.stopPropagation();
@@ -1023,6 +1085,7 @@ function openChatFind(initialQuery) {
   findQuery = input.value || '';
   input.focus();
   input.select();
+  expandAllMessages();
   refreshChatFind(false);
 }
 function closeChatFind() {
