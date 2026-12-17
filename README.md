@@ -1,6 +1,8 @@
 # cmdc-web
 
 [![npm version](https://img.shields.io/npm/v/cmdc-web.svg)](https://www.npmjs.com/package/cmdc-web)
+[![npm downloads](https://img.shields.io/npm/dm/cmdc-web.svg)](https://www.npmjs.com/package/cmdc-web)
+[![CI](https://github.com/makhammadzhanov/cmdc-web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/makhammadzhanov/cmdc-web/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/cmdc-web.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/cmdc-web.svg)](https://nodejs.org)
 

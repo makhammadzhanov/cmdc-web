@@ -1,6 +1,8 @@
 # cmdc-web
 
 [![npm version](https://img.shields.io/npm/v/cmdc-web.svg)](https://www.npmjs.com/package/cmdc-web)
+[![npm downloads](https://img.shields.io/npm/dm/cmdc-web.svg)](https://www.npmjs.com/package/cmdc-web)
+[![CI](https://github.com/makhammadzhanov/cmdc-web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/makhammadzhanov/cmdc-web/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/cmdc-web.svg)](LICENSE)
 
 Локальный веб-интерфейс для [Command Code](https://commandcode.ai) (`cmdc`) — кодинг-агента из терминала. `cmdc-web` общается с агентом по **Agent Client Protocol** (`cmdc acp`) и даёт браузерный UI с проектами, стримингом чата, диффами тулколлов, подтверждениями, выбором модели, Git-панелью и другими инструментами.
