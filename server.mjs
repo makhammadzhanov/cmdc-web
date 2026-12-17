@@ -545,6 +545,7 @@ class AcpClient {
     this.nextId = 1;
     this.pending = new Map();
     this.ready = null;
+    this.lastActivity = Date.now();
     this.onNotification = () => {};
     this.onRequest = () => {};
     this.onExit = () => {};
@@ -552,7 +553,7 @@ class AcpClient {
   isAlive() { return !!(this.proc && this.proc.exitCode === null); }
   async ensure() {
     if (this.isAlive() && this.ready) {
-      try { await this.ready; return; }
+      try { await this.ready; this.lastActivity = Date.now(); return; }
       catch (e) {
         try { this.proc.kill(); } catch {}
         this.proc = null; this.ready = null;
@@ -561,6 +562,7 @@ class AcpClient {
     }
     this.start();
     await this.ready;
+    this.lastActivity = Date.now();
   }
   start() {
     const proc = spawn(process.execPath, [CMDC_ENTRY, '--no-auto-update', 'acp'], {
@@ -572,7 +574,9 @@ class AcpClient {
     this.proc = proc;
     this.buf = '';
     this.nextId = 1;
+    this.lastActivity = Date.now();
     this.pending = new Map();
+    proc.stdin.on('error', () => {});
     let stderrTail = '';
     proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (c) => { stderrTail = (stderrTail + c).slice(-4000); });
@@ -603,6 +607,7 @@ class AcpClient {
     });
   }
   write(obj) {
+    this.lastActivity = Date.now();
     try { this.proc.stdin.write(JSON.stringify(obj) + '\n'); } catch {}
   }
   notify(method, params) { this.write({ jsonrpc: '2.0', method, params }); }
@@ -617,6 +622,7 @@ class AcpClient {
   respond(id, result) { this.write({ jsonrpc: '2.0', id, result }); }
   respondError(id, code, message) { this.write({ jsonrpc: '2.0', id, error: { code, message } }); }
   async handleLine(line) {
+    this.lastActivity = Date.now();
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
     if (msg.id !== undefined && msg.method) {
@@ -641,6 +647,28 @@ class AcpClient {
 }
 
 const clients = new Map(); // cwdKey -> AcpClient
+const ACP_IDLE_MS = (() => {
+  const n = Number(process.env.CMDC_ACP_IDLE_MS);
+  return Number.isFinite(n) && n >= 1000 ? n : 15 * 60 * 1000;
+})();
+const ACP_IDLE_CHECK_MS = Math.max(250, Math.min(30000, Math.floor(ACP_IDLE_MS / 2)));
+function acpClientBusy(client) {
+  for (const ctx of promptByChat.values()) if (ctx.client === client) return true;
+  return false;
+}
+function tickAcpIdle() {
+  const now = Date.now();
+  for (const [key, c] of [...clients]) {
+    if (!c.isAlive()) continue;
+    if (now - c.lastActivity < ACP_IDLE_MS) continue;
+    if (c.pending && c.pending.size) continue;
+    if (acpClientBusy(c)) continue;
+    clients.delete(key);
+    for (const [sid, e] of [...sessionsById]) if (e.client === c) sessionsById.delete(sid);
+    try { c.proc.stdin.end(); } catch {}
+    try { c.proc.kill(); } catch {}
+  }
+}
 function cwdKeyOf(cwd) {
   const r = path.resolve(cwd);
   return IS_WIN ? r.toLowerCase() : r;
@@ -2072,6 +2100,7 @@ server.listen(PORT, HOST, () => {
   setTimeout(() => { tickSchedules().catch(() => {}); }, 3000);
   setInterval(() => { tickTranscriptSync().catch(() => {}); }, 2000);
   setTimeout(() => { tickTranscriptSync().catch(() => {}); }, 1500);
+  setInterval(tickAcpIdle, ACP_IDLE_CHECK_MS);
 
   const tty = !!process.stdout.isTTY;
   const paint = (code, text) => tty ? '\u001b[' + code + 'm' + text + '\u001b[0m' : text;

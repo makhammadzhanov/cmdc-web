@@ -116,6 +116,7 @@ Environment variables take precedence over `.env`.
 | `HOST` | `0.0.0.0` | Listen address. Set `127.0.0.1` to restrict to localhost. |
 | `CMDC_WEB_HOME` | `~/.cmdc-web` | State directory (data + `.env`). |
 | `CMDC_ENTRY` | auto-detected | Path to `command-code/dist/index.mjs` if auto-detection fails. |
+| `CMDC_ACP_IDLE_MS` | `900000` | Idle timeout (ms) for per-project ACP processes. Idle processes are closed and restarted automatically on the next request (minimum `1000`). |
 
 Example `.env`:
 
