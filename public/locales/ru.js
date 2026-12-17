@@ -270,6 +270,7 @@ export default {
   "schedule": "Расписание",
   "scheduleAdded": "Расписание добавлено",
   "scheduledPromptsInThisChat": "Автозапуск в этом чате",
+  "scrollToBottom": "К последним сообщениям",
   "searchByNameSlugProviderOr": "Поиск по названию, слагу, провайдеру или описанию…",
   "searchChatsPlaceholder": "🔍 Поиск по чатам… (Ctrl+K)",
   "searchChatTitlesAndMessages": "Поиск по названиям чатов и сообщениям…",

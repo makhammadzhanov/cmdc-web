@@ -270,6 +270,7 @@ export default {
   "schedule": "Schedule",
   "scheduleAdded": "Schedule added",
   "scheduledPromptsInThisChat": "Scheduled prompts in this chat",
+  "scrollToBottom": "Scroll to latest messages",
   "searchByNameSlugProviderOr": "Search by name, slug, provider or description…",
   "searchChatsPlaceholder": "🔍 Search chats… (Ctrl+K)",
   "searchChatTitlesAndMessages": "Search chat titles and messages…",

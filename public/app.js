@@ -74,6 +74,9 @@ let lastChatSnap = {};
 let findQuery = '';
 let findHits = [];
 let findIndex = -1;
+let scrollAtBottom = true;
+let bottomMsgCount = 0;
+let scrollToBottomUntil = 0;
 
 // ---------- notification helpers ----------
 function seenMap() { try { return JSON.parse(localStorage.getItem('cmdc_seen') || '{}'); } catch { return {}; } }
@@ -673,9 +676,53 @@ function render() {
   pill.classList.toggle('ok', !!currentChatId && !running);
   txt.textContent = running ? t('working') : (currentChatId ? t('ready') : 'idle');
   updateTitle();
-  if (nearBottom) box.scrollTop = box.scrollHeight;
+  if (nearBottom) {
+    box.scrollTop = box.scrollHeight;
+    bottomMsgCount = msgs.length;
+    scrollAtBottom = true;
+  } else {
+    scrollAtBottom = false;
+  }
+  updateScrollDownBtn();
   if (!$('#chatFindBar').classList.contains('hidden')) refreshChatFind(true);
 }
+
+function updateScrollDownBtn() {
+  const box = $('#messages');
+  const btn = $('#scrollDownBtn');
+  if (!box || !btn) return;
+  const dist = box.scrollHeight - box.scrollTop - box.clientHeight;
+  const show = !!currentChatId && box.clientHeight > 0 && dist > 120;
+  btn.classList.toggle('hidden', !show);
+  const badge = $('#newMsgCount');
+  if (!badge) return;
+  const newCount = show ? Math.max(0, msgs.length - bottomMsgCount) : 0;
+  const streamingDot = show && newCount === 0 && streaming;
+  badge.textContent = newCount > 0 ? String(newCount) : (streamingDot ? '•' : '');
+  badge.classList.toggle('hidden', newCount <= 0 && !streamingDot);
+}
+$('#messages').addEventListener('scroll', () => {
+  const box = $('#messages');
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  if (Date.now() < scrollToBottomUntil) {
+    if (near) { bottomMsgCount = msgs.length; scrollAtBottom = true; }
+    return;
+  }
+  scrollAtBottom = near;
+  if (near) bottomMsgCount = msgs.length;
+  updateScrollDownBtn();
+}, { passive: true });
+$('#scrollDownBtn').onclick = () => {
+  const box = $('#messages');
+  if (!box) return;
+  bottomMsgCount = msgs.length;
+  scrollAtBottom = true;
+  scrollToBottomUntil = Date.now() + 650;
+  updateScrollDownBtn();
+  box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  setTimeout(updateScrollDownBtn, 700);
+};
+window.addEventListener('resize', updateScrollDownBtn);
 
 function scheduleRender() {
   if (renderScheduled) return;
@@ -985,6 +1032,7 @@ async function openChat(id) {
   if (!id) return;
   stopPoll();
   closeChatFind();
+  bottomMsgCount = 0; scrollAtBottom = true; $('#scrollDownBtn').classList.add('hidden');
   currentChatId = id;
   meta = null; msgs = []; running = false; streaming = false; total = 0;
   sessionCommands = []; ctxUsage = null; planEntries = null; planHistory = []; planEdits = {}; pendingAttachments = [];
@@ -1006,6 +1054,7 @@ async function openChat(id) {
     inputEl.value = draft;
     autoGrow();
   } catch (e) { msgs.push({ role: 'error', text: e.message }); }
+  bottomMsgCount = msgs.length; scrollAtBottom = true;
   updateHeader(); updateComposer(); renderAttachments(); render();
   markSeen(id);
   renderSidebar();
