@@ -132,6 +132,8 @@ export default {
   "globalUserScope": "Глобально (user scope)",
   "h": "ч",
   "headersNameValueOnePerLine": "Headers (Name: value, по строке)",
+  "hostLost": "Связь потеряна: {name}",
+  "hostReconnected": "Соединение восстановлено: {name}",
   "imageIsLargerThan8MB": "Изображение больше 8 МБ",
   "import": "Импортировать",
   "importedACmdcSession": "Импортирована сессия cmdc",

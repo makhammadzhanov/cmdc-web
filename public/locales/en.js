@@ -132,6 +132,8 @@ export default {
   "globalUserScope": "Global (user scope)",
   "h": "h",
   "headersNameValueOnePerLine": "Headers (Name: value, one per line)",
+  "hostLost": "Connection lost: {name}",
+  "hostReconnected": "Reconnected: {name}",
   "imageIsLargerThan8MB": "Image is larger than 8 MB",
   "import": "Import",
   "importedACmdcSession": "Imported a cmdc session",

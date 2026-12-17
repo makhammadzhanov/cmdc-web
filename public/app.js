@@ -2598,6 +2598,13 @@ $('#exportBtn').onclick = () => {
 };
 
 // ---------- hosts ----------
+function applyHostUi(h) {
+  const name = h ? hostDisplayName(h) : '';
+  const btn = $('#hostBtn');
+  $('#hostName').textContent = name;
+  $('#hostDot').className = 'hdot ' + (h && h.reachable ? 'ok' : 'off');
+  if (btn) btn.title = t('switchServer') + (name ? ' — ' + name + (h.reachable ? '' : ' · ' + t('offline')) : '');
+}
 async function loadHosts() {
   try {
     const j = await api('/api/hosts');
@@ -2608,9 +2615,43 @@ async function loadHosts() {
   if (!hosts.some((h) => h.id === currentHost)) currentHost = 'local';
   try { localStorage.setItem('cmdc_host', currentHost); } catch {}
   const h = hosts.find((x) => x.id === currentHost) || hosts[0];
-  $('#hostName').textContent = hostDisplayName(h);
-  $('#hostDot').className = 'hdot ' + (h.reachable ? 'ok' : 'off');
+  applyHostUi(h);
   return h;
+}
+let hostHealthTimer = null;
+let hostHealthBusy = false;
+async function refreshHostHealth() {
+  if (!token || hostHealthBusy || document.hidden) return;
+  hostHealthBusy = true;
+  try {
+    const prev = new Map(hosts.map((h) => [h.id, !!h.reachable]));
+    const j = await api('/api/hosts');
+    const next = j.hosts || [];
+    hosts = next;
+    let cur = hosts.find((h) => h.id === currentHost);
+    if (!cur) {
+      currentHost = 'local';
+      try { localStorage.setItem('cmdc_host', 'local'); } catch {}
+      cur = await loadHosts();
+      await Promise.all([loadProjects(), loadChats()]);
+      return;
+    }
+    applyHostUi(cur);
+    if ($('#hostsModal').classList.contains('show')) renderHostsModal();
+    const was = prev.get(cur.id);
+    if (was === false && cur.reachable) {
+      toast(t('hostReconnected', { name: hostDisplayName(cur) }));
+      await loadHosts();
+      await Promise.all([loadProjects(), loadChats()]);
+      if (currentChatId) { loadChatOptions(currentChatId).catch(() => {}); if (!running) syncChatTail(); }
+    } else if (was === true && cur.reachable === false) {
+      toast(t('hostLost', { name: hostDisplayName(cur) }));
+    }
+  } catch {} finally { hostHealthBusy = false; }
+}
+function startHostHealth() {
+  if (hostHealthTimer) return;
+  hostHealthTimer = setInterval(refreshHostHealth, 15000);
 }
 function renderHostsModal() {
   $('#hostsList').innerHTML = hosts.map((h) =>
@@ -2671,6 +2712,7 @@ $('#hAdd').onclick = async () => {
 // ---------- background watcher (unread + notifications) ----------
 function startWatcher() {
   if (watcherTimer) return;
+  startHostHealth();
   watcherTimer = setInterval(async () => {
     if (!token || !hosts.length) return;
     try {
@@ -2701,7 +2743,10 @@ async function syncChatTail() {
   } catch {}
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && currentChatId) { markSeen(currentChatId); renderSidebar(); }
+  if (!document.hidden) {
+    if (currentChatId) { markSeen(currentChatId); renderSidebar(); }
+    refreshHostHealth();
+  }
 });
 
 // ---------- theme ----------
