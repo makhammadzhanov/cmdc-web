@@ -375,12 +375,50 @@ function attachmentsHtml(m) {
     return '<span class="achip">' + (a.kind === 'image' ? '🖼 ' : '📄 ') + esc(a.name) + '</span>';
   }).join('') + '</div>';
 }
+let lightboxZoom = 1;
+function applyLightboxZoom() {
+  const img = $('#lightboxImg');
+  const reset = $('#lightboxZoomReset');
+  if (!img) return;
+  if (lightboxZoom === 1) {
+    img.style.width = '';
+    img.style.maxWidth = '';
+    img.style.maxHeight = '';
+    img.style.height = '';
+  } else {
+    const w = img.naturalWidth || img.clientWidth || 800;
+    img.style.maxWidth = 'none';
+    img.style.maxHeight = 'none';
+    img.style.width = Math.max(1, Math.round(w * lightboxZoom)) + 'px';
+    img.style.height = 'auto';
+  }
+  if (reset) reset.textContent = Math.round(lightboxZoom * 100) + '%';
+}
+function setLightboxZoom(z) {
+  lightboxZoom = Math.min(4, Math.max(0.5, z));
+  applyLightboxZoom();
+}
 function openLightbox(url, name) {
-  $('#lightboxImg').src = url;
+  const img = $('#lightboxImg');
+  lightboxZoom = 1;
+  img.style.width = ''; img.style.maxWidth = ''; img.style.maxHeight = ''; img.style.height = '';
+  img.src = url;
+  img.alt = name || '';
   $('#lightboxCap').textContent = name || '';
   $('#lightboxOpen').href = url;
+  const dl = $('#lightboxDownload');
+  if (dl) { dl.href = url; dl.setAttribute('download', name || 'image'); }
+  const reset = $('#lightboxZoomReset');
+  if (reset) reset.textContent = '100%';
+  const stage = $('#lightboxStage');
+  if (stage) { stage.scrollTop = 0; stage.scrollLeft = 0; }
   $('#lightbox').classList.add('show');
 }
+$('#lightboxImg').addEventListener('load', () => { if (lightboxZoom !== 1) applyLightboxZoom(); });
+$('#lightboxImg').addEventListener('dblclick', () => setLightboxZoom(lightboxZoom === 1 ? 2 : 1));
+$('#lightboxZoomOut').onclick = (e) => { e.stopPropagation(); setLightboxZoom(lightboxZoom / 1.25); };
+$('#lightboxZoomIn').onclick = (e) => { e.stopPropagation(); setLightboxZoom(lightboxZoom * 1.25); };
+$('#lightboxZoomReset').onclick = (e) => { e.stopPropagation(); setLightboxZoom(1); };
 $('#lightboxClose').onclick = () => $('#lightbox').classList.remove('show');
 $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox' || e.target.classList.contains('lightbox-inner')) $('#lightbox').classList.remove('show'); });
 

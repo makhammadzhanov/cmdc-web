@@ -87,6 +87,7 @@ export default {
   "done": "✓ done",
   "done2": "Done",
   "dontAskDonTAsk": "dont-ask — don't ask",
+  "downloadImage": "Download",
   "drives": "Drives",
   "duplicateChat": "Duplicate chat",
   "editSource": "Edit source",
@@ -263,6 +264,7 @@ export default {
   "requests": "Requests",
   "researchAndPlanningOnlyNoChanges": "research and planning only, no changes",
   "resetToDefault": "Reset to default",
+  "resetZoom": "Reset zoom",
   "run": "Run",
   "running": "running…",
   "s": "s",
@@ -340,5 +342,7 @@ export default {
   "withEffort": "With effort",
   "working": "working",
   "workingTreeIsClean": "Working tree is clean ✓",
-  "yoloNoApprovals": "yolo — no approvals"
+  "yoloNoApprovals": "yolo — no approvals",
+  "zoomIn": "Zoom in",
+  "zoomOut": "Zoom out"
 };

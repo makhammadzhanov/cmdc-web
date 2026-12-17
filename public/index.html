@@ -373,8 +373,12 @@
 <!-- lightbox -->
 <div class="overlay" id="lightbox">
   <div class="lightbox-inner">
-    <img id="lightboxImg" alt="">
+    <div class="lightbox-stage" id="lightboxStage"><img id="lightboxImg" alt=""></div>
     <div class="lightbox-bar"><span class="cap" id="lightboxCap"></span>
+      <button class="btn" id="lightboxZoomOut" data-i18n-title="zoomOut">−</button>
+      <button class="btn" id="lightboxZoomReset" data-i18n-title="resetZoom">100%</button>
+      <button class="btn" id="lightboxZoomIn" data-i18n-title="zoomIn">+</button>
+      <a class="btn" id="lightboxDownload" data-i18n="downloadImage" download></a>
       <a class="btn" id="lightboxOpen" target="_blank" rel="noopener" data-i18n="openInNewTab"></a>
       <button class="btn" id="lightboxClose" data-i18n="close"></button>
     </div>

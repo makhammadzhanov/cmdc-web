@@ -87,6 +87,7 @@ export default {
   "done": "✓ готово",
   "done2": "Готово",
   "dontAskDonTAsk": "dont-ask — не спрашивать",
+  "downloadImage": "Скачать",
   "drives": "Диски",
   "duplicateChat": "Дублировать чат",
   "editSource": "Редактировать исходник",
@@ -263,6 +264,7 @@ export default {
   "requests": "Запросов",
   "researchAndPlanningOnlyNoChanges": "только исследование и план, без изменений",
   "resetToDefault": "Сбросить на default",
+  "resetZoom": "Сбросить масштаб",
   "run": "Запустить",
   "running": "выполняется…",
   "s": "с",
@@ -340,5 +342,7 @@ export default {
   "withEffort": "С effort",
   "working": "работает",
   "workingTreeIsClean": "Рабочее дерево чистое ✓",
-  "yoloNoApprovals": "yolo — без подтверждений"
+  "yoloNoApprovals": "yolo — без подтверждений",
+  "zoomIn": "Приблизить",
+  "zoomOut": "Отдалить"
 };
