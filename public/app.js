@@ -1013,6 +1013,22 @@ async function openChat(id) {
   if (running) startPoll();
 }
 
+async function duplicateChat() {
+  if (!currentChatId || !meta) return;
+  if (streaming) { toast(t('waitTheAgentIsReplying')); return; }
+  try {
+    const body = { permissionMode: meta.permissionMode || 'default' };
+    if (meta.model) body.model = meta.model;
+    if (meta.effort) body.effort = meta.effort;
+    if (meta.projectId) body.projectId = meta.projectId; else body.cwd = meta.cwd;
+    const { chat } = await api(hp('/chats'), { method: 'POST', body: JSON.stringify(body) });
+    await Promise.all([loadChats(), loadProjects()]);
+    await openChat(chat.id);
+    toast(t('chatCreated'));
+  } catch (e) { toast(e.message); }
+}
+$('#duplicateChatBtn').onclick = duplicateChat;
+
 async function loadChatOptions(id) {
   try {
     const j = await api(hp('/chats/' + id + '/options'));
@@ -1064,6 +1080,7 @@ function updateHeader() {
   $('#compareBtn').style.display = noChat ? 'none' : '';
   $('#schedBtn').style.display = noChat ? 'none' : '';
   $('#chatSearchBtn').style.display = noChat ? 'none' : '';
+  $('#duplicateChatBtn').style.display = noChat ? 'none' : '';
   $('#renameBtn').style.display = noChat ? 'none' : '';
   if (!meta) {
     $('#chatName').textContent = 'cmdc web';
