@@ -15,6 +15,14 @@ cmdc-web
 
 Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by the server), and create your first project.
 
+[Русская версия README](https://github.com/makhammadzhanov/cmdc-web/blob/main/README.ru.md)
+
+## Screenshots
+
+| Dark theme | Light theme |
+|---|---|
+| ![cmdc-web dark theme](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-dark.png) | ![cmdc-web light theme](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-light.png) |
+
 ---
 
 ## Features
@@ -25,7 +33,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Permission prompts (`Allow once` / `Always allow` / `Reject`) and agent questions (`ask_user_question`) rendered as clickable cards
 - Slash commands (`/compact`, skills, project commands) with autocomplete and hints
 - `@` file mentions with project autocomplete; image and text-file attachments (button, paste, drag & drop)
-- Images are stored in the chat: thumbnails + full-size lightbox on click
+- Images are stored in the chat: thumbnails + full-size lightbox on click; lightbox supports zoom, download and open in new tab
 - Message queue: keep typing while the agent works — messages are sent on the next turn
 - Copy any message as Markdown; export a chat as Markdown or JSON
 - In-chat search (`Ctrl+F`): highlights, match counter, next/previous navigation
@@ -41,7 +49,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Permission modes: `yolo` (bypass), `accept-edits`, `dont-ask`, `plan`, `default`
 
 **Projects & organization**
-- Projects are folders: collapsible projects → chats tree in the sidebar; add, rename, remove
+- Projects are folders: collapsible projects → chats tree in the sidebar; add, rename, remove, pin chats to the top
 - Auto-generated chat titles (by cmdc), last-message previews, unread badges, desktop notifications
 - Full-text search across chat names and messages (`Ctrl+K`)
 - Usage statistics: tokens, cost, requests, daily chart, breakdown by model and project
@@ -61,7 +69,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Bilingual interface: Russian and English; defaults to the browser language (`ru*` → Russian, otherwise English), switch with the `EN`/`RU` button in the sidebar footer (choice is saved in the browser)
 - Responsive: mobile sidebar, bottom sheets for panels and modals, safe-area, installable PWA
 - Keyboard shortcuts: `Ctrl+K` search, `Ctrl+F` in-chat search, `Ctrl+N` new chat, `Ctrl+/` focus input, `Esc` close
-- Multiple servers: built-in hub that proxies API and streaming to other instances
+- Multiple servers: built-in hub that proxies API and streaming to other instances; periodic host health checks with auto-reconnect and sign-out button
 
 ---
 
