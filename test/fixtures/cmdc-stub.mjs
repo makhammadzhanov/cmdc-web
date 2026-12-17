@@ -1,4 +1,9 @@
 // Minimal Command Code stub for tests: CLI `--list-models` and ACP JSON-RPC.
+import fs from 'node:fs';
+
+if (process.env.STUB_ACP_PID_FILE) {
+  try { fs.appendFileSync(process.env.STUB_ACP_PID_FILE, process.pid + '\n'); } catch {}
+}
 if (process.argv.includes('--list-models')) {
   console.log('Available models  ·  1 models');
   console.log('');

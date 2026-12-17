@@ -1,0 +1,193 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startServer, api, getFreePort, delay } from './helpers.mjs';
+
+test('security: secure cookie behind proxy, origin check and auth rate limit', async () => {
+  const server = await startServer();
+  try {
+    let r = await api(server, '/api/chats', { headers: { 'X-Forwarded-Proto': 'https' } });
+    assert.equal(r.res.status, 200);
+    let sc = r.res.headers.get('set-cookie') || '';
+    assert.match(sc, /; Secure/);
+    r = await api(server, '/api/chats');
+    sc = r.res.headers.get('set-cookie') || '';
+    assert.ok(!/; Secure/.test(sc));
+
+    r = await api(server, '/api/logout', { method: 'POST', headers: { Origin: 'https://evil.example' } }, false);
+    assert.equal(r.res.status, 403);
+    r = await api(server, '/api/logout', { method: 'POST', headers: { Origin: server.url } }, false);
+    assert.equal(r.res.status, 200);
+    r = await api(server, '/api/logout', { method: 'POST', headers: { Origin: 'https://public.example', 'X-Forwarded-Host': 'public.example' } }, false);
+    assert.equal(r.res.status, 200);
+    r = await api(server, '/api/chats', { headers: { Origin: 'https://evil.example' } });
+    assert.equal(r.res.status, 200);
+  } finally { await server.stop(); }
+
+  const limited = await startServer({ env: { CMDC_AUTH_FAIL_LIMIT: '3', CMDC_AUTH_FAIL_WINDOW_MS: '1000' } });
+  try {
+    const wrong = { 'X-Auth-Token': 'wrong' };
+    for (let i = 0; i < 3; i++) {
+      const r = await api(limited, '/api/chats', { headers: wrong }, false);
+      assert.equal(r.res.status, 401, 'attempt ' + (i + 1));
+    }
+    let r = await api(limited, '/api/chats', { headers: wrong }, false);
+    assert.equal(r.res.status, 429);
+    assert.ok(r.res.headers.get('retry-after'));
+    r = await api(limited, '/api/chats');
+    assert.equal(r.res.status, 429);
+    await delay(1300);
+    r = await api(limited, '/api/chats');
+    assert.equal(r.res.status, 200);
+  } finally { await limited.stop(); }
+});
+
+test('reliability: idle ACP process is closed and restarted on demand', async () => {
+  const pidFile = path.join(os.tmpdir(), 'cmdc-web-pids-' + process.pid + '-' + Date.now() + '.txt');
+  const server = await startServer({ env: { CMDC_ACP_IDLE_MS: '1200', STUB_ACP_PID_FILE: pidFile } });
+  const readPids = () => { try { return fs.readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number); } catch { return []; } };
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    const projectDir = path.join(server.base, 'idle-project');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const pj = await api(server, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Idle Project' }) });
+    const cj = await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Idle Chat' }) });
+    const cid = cj.json.chat.id;
+    await api(server, '/api/chats/' + cid + '/options');
+    for (let i = 0; i < 30 && readPids().length < 1; i++) await delay(100);
+    const firstPid = readPids()[0];
+    assert.ok(firstPid, 'stub ACP did not start');
+    assert.ok(alive(firstPid));
+    let closed = false;
+    for (let i = 0; i < 40; i++) { if (!alive(firstPid)) { closed = true; break; } await delay(100); }
+    assert.ok(closed, 'idle ACP process was not closed');
+    await api(server, '/api/chats/' + cid + '/options');
+    for (let i = 0; i < 30 && readPids().length < 2; i++) await delay(100);
+    const pids = readPids();
+    assert.equal(pids.length, 2);
+    assert.notEqual(pids[1], pids[0]);
+    assert.ok(alive(pids[1]), 'ACP process did not restart');
+  } finally {
+    await server.stop();
+    try { fs.rmSync(pidFile, { force: true }); } catch {}
+  }
+});
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean);
+  for (const p of candidates) { try { if (fs.existsSync(p)) return p; } catch {} }
+  return null;
+}
+const chromePath = findChrome();
+
+test('UI features: auto language, code block, pin chat, favorites, sign out', { skip: !chromePath && 'Chrome/Chromium not found' }, async () => {
+  const server = await startServer();
+  const profile = path.join(server.base, 'chrome-profile');
+  let proc, ws;
+  try {
+    const projectDir = path.join(server.base, 'features-project');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const pj = await api(server, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Features Project' }) });
+    const pid = pj.json.project.id;
+    const first = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Older Chat', model: 'acme/stub-model' }) })).json.chat;
+    await delay(30);
+    const second = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pid, name: 'Newer Chat' }) })).json.chat;
+    const code = 'const answer = 42;\n// comment\nconsole.log("hello", answer);';
+    const md = 'Code:\n\n```js\n' + code + '\n```\n';
+    const now = Date.now();
+    const ev = [
+      { ts: now - 3000, kind: 'user', text: 'Show code' },
+      { ts: now - 2000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: 1 } } },
+      { ts: now - 1900, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: md } } },
+      { ts: now - 1800, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: 1 } } },
+      { ts: now - 1700, kind: 'cmdc', payload: { type: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0 }, durationMs: 50, finalText: md } },
+    ];
+    fs.appendFileSync(path.join(server.state, 'data', 'chats', first.id, 'events.ndjson'), ev.map(x => JSON.stringify(x)).join('\n') + '\n');
+
+    const cport = await getFreePort();
+    proc = spawn(chromePath, [
+      '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+      '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${cport}`,
+      `--user-data-dir=${profile}`, '--window-size=1280,860', 'about:blank',
+    ], { stdio: 'ignore' });
+    let wsUrl = null;
+    for (let i = 0; i < 100; i++) {
+      try { const list = await (await fetch(`http://127.0.0.1:${cport}/json/list`)).json(); if (list.length) { wsUrl = list[0].webSocketDebuggerUrl; break; } } catch {}
+      await delay(150);
+    }
+    assert.ok(wsUrl, 'DevTools endpoint did not start');
+    ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    let id = 0; const pending = new Map(); const errors = [];
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result); }
+      else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text || 'exception');
+      else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
+    };
+    const send = (method, params = {}) => new Promise((resolve, reject) => { const i = ++id; pending.set(i, { resolve, reject }); ws.send(JSON.stringify({ id: i, method, params })); });
+    const evaluate = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result?.value; };
+    const nav = async (wait = 3200) => { await send('Page.navigate', { url: server.url + '/' }); await delay(wait); };
+    await send('Runtime.enable'); await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator,'language',{get:()=>'ru-RU'});Object.defineProperty(navigator,'languages',{get:()=>['ru-RU']});` });
+    await nav();
+    const autoLang = await evaluate(`({ lang: document.documentElement.lang, newChat: document.querySelector('#newChatBtn').textContent })`);
+    assert.equal(autoLang.lang, 'ru');
+    assert.match(autoLang.newChat, /Новый чат/);
+
+    await evaluate(`localStorage.setItem('cmdc_web_token', ${JSON.stringify(server.token)}); localStorage.setItem('cmdc_lang', 'en'); localStorage.removeItem('cmdc_current_chat'); localStorage.removeItem('cmdc_host');`);
+    await nav(3500);
+    const order0 = await evaluate(`([...document.querySelectorAll('#chatList .chat-item')].map((x) => x.dataset.id))`);
+    assert.equal(order0[0], second.id);
+    await evaluate(`document.querySelector('#chatList .chat-item[data-id="${first.id}"] .ci-pin').click()`);
+    await delay(250);
+    const pinned = await evaluate(`({ order: [...document.querySelectorAll('#chatList .chat-item')].map((x) => x.dataset.id), ls: localStorage.getItem('cmdc_pinned_chats') })`);
+    assert.equal(pinned.order[0], first.id);
+    assert.ok(pinned.ls.includes('local:' + first.id));
+
+    await evaluate(`document.querySelector('#chatList .chat-item[data-id="${first.id}"]').click()`);
+    await delay(1700);
+    const codeUi = await evaluate(`({ wraps: document.querySelectorAll('.code-wrap').length, lang: document.querySelector('.code-wrap .code-lang')?.textContent, kw: document.querySelectorAll('.code-wrap .tok-kw').length, btn: document.querySelector('.code-wrap .code-copy')?.textContent })`);
+    assert.equal(codeUi.wraps, 1);
+    assert.equal(codeUi.lang, 'js');
+    assert.ok(codeUi.kw >= 1);
+    assert.match(codeUi.btn, /Copy/);
+
+    await evaluate(`document.querySelector('#modelChip').click()`);
+    await delay(1200);
+    const favBefore = await evaluate(`({ hasStar: !!document.querySelector('#modelList .mitem[data-id="acme/stub-model"] .mfav') })`);
+    assert.ok(favBefore.hasStar);
+    await evaluate(`document.querySelector('#modelList .mitem[data-id="acme/stub-model"] .mfav').click()`);
+    await delay(250);
+    const favAfter = await evaluate(`({ ls: localStorage.getItem('cmdc_favorite_models'), pinnedHead: [...document.querySelectorAll('#modelList .mgroup.pinned')].map((x) => x.textContent) })`);
+    assert.ok(favAfter.ls.includes('acme/stub-model'));
+    assert.ok(favAfter.pinnedHead.includes('Favorites'));
+    await evaluate(`document.querySelector('#modelCancel').click()`);
+
+    await evaluate(`document.querySelector('#logoutBtn').click()`);
+    await delay(2800);
+    const out = await evaluate(`({ token: localStorage.getItem('cmdc_web_token'), auth: document.querySelector('#authModal').classList.contains('show') })`);
+    assert.equal(out.token, null);
+    assert.ok(out.auth);
+    const apiStatus = await evaluate(`fetch('/api/chats').then((r) => r.status)`);
+    assert.equal(apiStatus, 401);
+    assert.deepEqual(errors, [], 'browser console should be clean');
+  } finally {
+    try { ws && ws.close(); } catch {}
+    try { proc && proc.kill(); } catch {}
+    await delay(300);
+    await server.stop();
+  }
+});
