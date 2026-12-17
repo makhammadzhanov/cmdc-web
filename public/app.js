@@ -870,13 +870,17 @@ function stepChatFind(delta) {
   markCurrentChatHit(true);
   updateFindCounter();
 }
-function openChatFind() {
+function openChatFind(initialQuery) {
   if (!currentChatId) return;
   const bar = $('#chatFindBar');
   const input = $('#chatFindInput');
   bar.classList.remove('hidden');
-  const sel = window.getSelection ? String(window.getSelection()).trim() : '';
-  if (sel && sel.length <= 200 && !input.value.trim()) input.value = sel;
+  if (initialQuery != null) {
+    input.value = String(initialQuery);
+  } else {
+    const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+    if (sel && sel.length <= 200 && !input.value.trim()) input.value = sel;
+  }
   findQuery = input.value || '';
   input.focus();
   input.select();
@@ -2027,7 +2031,7 @@ $('#searchQ').addEventListener('input', (e) => {
       $('#searchRes').innerHTML = list.map((r) => {
         const roleIco = r.role === 'user' ? '👤' : (r.role === 'assistant' ? '🤖' : '💬');
         const d = r.ts ? new Date(r.ts).toLocaleString(LANG === 'en' ? 'en-US' : 'ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-        return '<div class="sres" data-schat="' + esc(r.chatId) + '"><div class="sres-top"><span class="sres-role">' + roleIco + '</span><span class="sres-chat">' + esc(r.name) + '</span>' + (r.project ? '<span class="sres-proj">' + esc(r.project) + '</span>' : '') + '<span class="sres-proj">' + esc(d) + '</span></div>' + (r.snippet ? '<div class="sres-snip">' + highlight(r.snippet, q) + '</div>' : '') + '</div>';
+        return '<div class="sres" data-schat="' + esc(r.chatId) + '" data-srole="' + esc(r.role || '') + '"><div class="sres-top"><span class="sres-role">' + roleIco + '</span><span class="sres-chat">' + esc(r.name) + '</span>' + (r.project ? '<span class="sres-proj">' + esc(r.project) + '</span>' : '') + '<span class="sres-proj">' + esc(d) + '</span></div>' + (r.snippet ? '<div class="sres-snip">' + highlight(r.snippet, q) + '</div>' : '') + '</div>';
       }).join('');
     } catch (err) { $('#searchRes').innerHTML = '<div class="mempty">' + esc(err.message) + '</div>'; }
   }, 250);
@@ -2035,10 +2039,16 @@ $('#searchQ').addEventListener('input', (e) => {
 $('#searchRes').addEventListener('click', (e) => {
   const it = e.target.closest('[data-schat]');
   if (!it) return;
-  $('#searchModal').classList.remove('show');
-  openChat(it.dataset.schat);
+  openSearchResult(it);
 });
-$('#searchQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#searchModal').classList.remove('show'); if (e.key === 'Enter') { const first = $('#searchRes .sres'); if (first) { $('#searchModal').classList.remove('show'); openChat(first.dataset.schat); } } });
+async function openSearchResult(it) {
+  const query = ($('#searchQ').value || '').trim();
+  $('#searchModal').classList.remove('show');
+  await openChat(it.dataset.schat);
+  const role = it.dataset.srole || '';
+  if (query && (role === 'user' || role === 'assistant')) openChatFind(query);
+}
+$('#searchQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#searchModal').classList.remove('show'); if (e.key === 'Enter') { const first = $('#searchRes .sres'); if (first) openSearchResult(first); } });
 
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && currentChatId) { e.preventDefault(); openChatFind(); }
