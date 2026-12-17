@@ -1,5 +1,6 @@
 import ru from './locales/ru.js';
 import en from './locales/en.js';
+import serverErrorsRu from './locales/server-errors.ru.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -16,6 +17,13 @@ const LANG = (() => {
   } catch { return 'ru'; }
 })();
 const STRINGS = LANGS[LANG] || ru;
+
+function localizeServerError(message) {
+  const msg = String(message || '');
+  if (LANG !== 'ru') return msg;
+  for (const [re, repl] of serverErrorsRu) if (re.test(msg)) return msg.replace(re, repl);
+  return msg;
+}
 
 function t(key, vars) {
   let s = STRINGS[key];
@@ -165,7 +173,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     let msg = 'HTTP ' + res.status;
     try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-    throw new Error(msg);
+    throw new Error(localizeServerError(msg));
   }
   return res.json();
 }
@@ -1230,7 +1238,7 @@ async function deliver(item) {
     else if (!res.ok) {
       let msg = 'HTTP ' + res.status;
       try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-      streamErr = msg;
+      streamErr = localizeServerError(msg);
       if (sameCtx()) { if (!inputEl.value) inputEl.value = text; pendingAttachments = atts; renderAttachments(); msgs.pop(); }
     } else {
       total++;
