@@ -38,6 +38,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Images are stored in the chat: thumbnails + full-size lightbox on click; lightbox supports zoom, download and open in new tab
 - Message queue: keep typing while the agent works — messages are sent on the next turn
 - Copy any message as Markdown; export a chat as Markdown or JSON
+- Message menu (⋯): copy plain text, regenerate the last answer, repeat in a new chat, edit and send, fork the chat from a message
 - Reply to a message: inserts a Markdown quote with the author into the composer
 - Long chats render in pages: the latest messages first, older ones load on scroll or via “Show earlier”; large tool outputs fold behind “Show more”
 - Markdown: tables with alignment, task checklists, nested ordered/unordered lists, blockquotes, strikethrough, horizontal rules
@@ -240,14 +241,16 @@ systemctl enable --now cmdc-web
 - The token is accepted in the `X-Auth-Token` header only; the server sets an HttpOnly `SameSite=Lax` session cookie after an authenticated API call so `<img>` and attachment links work without query-string tokens. The cookie gets the `Secure` flag automatically for direct HTTPS or when `X-Forwarded-Proto: https` comes from a reverse proxy.
 - Failed API authentication attempts are rate-limited per IP (default 30 per minute; tune with `CMDC_AUTH_FAIL_LIMIT` and `CMDC_AUTH_FAIL_WINDOW_MS`).
 - State-changing API requests (`POST`/`PATCH`/`DELETE`) with an `Origin` header must match the request host (or `X-Forwarded-Host` behind a proxy); cross-origin requests get `403`.
+- Every response carries security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`); text and JSON responses are gzip-compressed and static files support `ETag` revalidation.
 - The agent runs with your user's permissions and can execute commands and edit files — especially in `yolo` mode. Use `default` or `accept-edits` for sensitive projects.
 - The web UI itself does not call any external services beyond your local cmdc.
+- The web UI shows an in-app banner when a newer `cmdc-web` version is available on npm (dismissible; disable the check with `CMDC_WEB_NO_UPDATE_CHECK=1`).
 
 ---
 
 ## Limitations
 
-- `rewind`/checkpoints and session forking are not exposed through ACP/CLI (terminal-only features); use model comparison instead of forking.
+- `rewind`/checkpoints are not exposed through ACP/CLI (terminal-only features). Forking a chat from a message is supported through the message menu and clones the cmdc transcript prefix.
 - Web → already-open TUI session is not live: the terminal session keeps state in memory and doesn't re-read its transcript. Messages sent from the web appear in a terminal session after reopening it (`cmdc --resume`).
 - Images sent before the attachment-saving feature was added appear as plain chips without preview.
 - `session/list` in cmdc doesn't include headless (`-p`) sessions; only interactive/ACP sessions are listed for import.
@@ -263,6 +266,7 @@ cmdc-web/
 ├─ public/
 │  ├─ index.html       # SPA shell (semantic HTML with data-i18n keys)
 │  ├─ app.js           # SPA logic (ES module)
+│  ├─ lib/             # pure helpers (text, markdown, diff) shared with unit tests
 │  ├─ styles.css       # design system and themes
 │  ├─ locales/
 │  │  ├─ ru.js         # Russian strings
@@ -277,7 +281,7 @@ cmdc-web/
 
 Run with `npm start` (or `node server.mjs`). No build step and no runtime dependencies.
 
-Smoke tests use the built-in Node test runner (`npm test`): API tests run with a bundled cmdc stub, and the UI test uses a local Chrome/Chromium when available (skipped otherwise).
+Smoke tests use the built-in Node test runner (`npm test`): pure helpers are covered by fast unit tests (`test/lib.test.mjs`), API tests run with a bundled cmdc stub, and the UI test uses a local Chrome/Chromium when available (skipped otherwise).
 
 ## Contributing
 
