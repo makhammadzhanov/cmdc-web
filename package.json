@@ -26,7 +26,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test/lib.test.mjs test/api.test.mjs test/ui.test.mjs test/features.test.mjs"
+    "test": "node --test --test-concurrency=1 test/lib.test.mjs test/api.test.mjs test/ui.test.mjs test/features.test.mjs"
   },
   "keywords": [
     "command-code",
