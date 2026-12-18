@@ -278,19 +278,27 @@
 
 <!-- settings modal -->
 <div class="overlay" id="settingsModal">
-  <div class="modal" style="max-width:780px">
-    <div class="set-head"><h3><span data-i18n="serverSettings"></span> <span id="setHostName" class="muted"></span></h3><button class="btn" id="setClose" data-i18n="close"></button></div>
-    <div class="set-tabs" id="setTabs">
-      <button data-tab="overview" data-i18n="overview"></button>
-      <button data-tab="mcp">MCP</button>
-      <button data-tab="skills" data-i18n="skills"></button>
-      <button data-tab="mods" data-i18n="mods"></button>
-      <button data-tab="taste">Taste</button>
-      <button data-tab="providers" data-i18n="providers"></button>
-      <button data-tab="cloud">Cloud</button>
-      <button data-tab="safety" data-i18n="safety"></button>
+  <div class="modal set-modal" role="dialog" aria-modal="true">
+    <div class="set-head">
+      <div class="set-title">
+        <h3><span class="set-ic">⚙</span><span data-i18n="serverSettings"></span> <span id="setHostName" class="muted"></span></h3>
+        <div class="set-sub" data-i18n="settingsSubtitle"></div>
+      </div>
+      <button class="btn icon-btn" id="setClose" data-i18n-title="close" aria-label="Close">✕</button>
     </div>
-    <div id="setBody"></div>
+    <div class="set-layout">
+      <nav class="set-nav" id="setTabs" role="tablist" aria-orientation="vertical">
+        <button type="button" role="tab" data-tab="overview"><span class="sn-ic">◉</span><span class="sn-tx"><span class="sn-name" data-i18n="overview"></span><small data-i18n="settingsOverviewDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="mcp"><span class="sn-ic">🔌</span><span class="sn-tx"><span class="sn-name">MCP</span><small data-i18n="settingsMcpDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="skills"><span class="sn-ic">🧩</span><span class="sn-tx"><span class="sn-name" data-i18n="skills"></span><small data-i18n="settingsSkillsDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="mods"><span class="sn-ic">🧰</span><span class="sn-tx"><span class="sn-name" data-i18n="mods"></span><small data-i18n="settingsModsDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="taste"><span class="sn-ic">🧠</span><span class="sn-tx"><span class="sn-name" data-i18n="taste"></span><small data-i18n="settingsTasteDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="providers"><span class="sn-ic">🔑</span><span class="sn-tx"><span class="sn-name" data-i18n="providers"></span><small data-i18n="settingsProvidersDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="cloud"><span class="sn-ic">☁</span><span class="sn-tx"><span class="sn-name" data-i18n="cloud"></span><small data-i18n="settingsCloudDesc"></small></span></button>
+        <button type="button" role="tab" data-tab="safety"><span class="sn-ic">🛡</span><span class="sn-tx"><span class="sn-name" data-i18n="safety"></span><small data-i18n="settingsSafetyDesc"></small></span></button>
+      </nav>
+      <div class="set-content" id="setBody" role="tabpanel"></div>
+    </div>
   </div>
 </div>
 

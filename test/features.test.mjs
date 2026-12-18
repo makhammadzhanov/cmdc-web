@@ -343,6 +343,24 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     assert.ok(favAfter.pinnedHead.includes('Favorites'));
     await evaluate(`document.querySelector('#modelCancel').click()`);
 
+    await evaluate(`document.querySelector('#settingsBtn').click()`);
+    await delay(900);
+    const setUi = await evaluate(`({ tabs: document.querySelectorAll('#setTabs button').length, cards: document.querySelectorAll('#setBody .set-card').length, copy: document.querySelectorAll('#setBody [data-set-copy]').length })`);
+    assert.equal(setUi.tabs, 8);
+    assert.equal(setUi.cards, 3);
+    assert.ok(setUi.copy >= 3);
+    await evaluate(`document.querySelector('#setTabs [data-tab="mcp"]').click()`);
+    await delay(900);
+    const setMcp = await evaluate(`({ cards: document.querySelectorAll('#setBody .set-card').length, form: !!document.querySelector('#mfAdd'), danger: document.querySelectorAll('#setBody .set-card.danger').length, stored: localStorage.getItem('cmdc_settings_tab') })`);
+    assert.equal(setMcp.cards, 3);
+    assert.ok(setMcp.form);
+    assert.equal(setMcp.danger, 1);
+    assert.equal(setMcp.stored, 'mcp');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await delay(200);
+    assert.equal(await evaluate(`document.querySelector('#settingsModal').classList.contains('show')`), false);
+
     await evaluate(`document.querySelector('#logoutBtn').click()`);
     await delay(2800);
     const out = await evaluate(`({ token: localStorage.getItem('cmdc_web_token'), auth: document.querySelector('#authModal').classList.contains('show') })`);
