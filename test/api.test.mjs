@@ -104,9 +104,11 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
   const msg = (id, parentId, role, text) => ({ type: 'message', id, parentId, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }], meta: { messageId: 'old-' + id } } });
   const transcript = [
     header,
-    msg('a1', null, 'user', 'q1'),
+    { type: 'effort_change', id: 'e0', parentId: null, timestamp: new Date().toISOString(), effort: 'max' },
+    msg('a1', 'e0', 'user', 'q1'),
     msg('a2', 'a1', 'assistant', 'r1'),
-    msg('a3', 'a2', 'user', 'q2'),
+    { type: 'effort_change', id: 'e3', parentId: 'a2', timestamp: new Date().toISOString(), effort: 'max' },
+    msg('a3', 'e3', 'user', 'q2'),
     msg('a4', 'a3', 'assistant', 'r2'),
   ];
   fs.writeFileSync(tp, transcript.map((x) => JSON.stringify(x)).join('\n') + '\n');
@@ -118,7 +120,7 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
     const chat = (await api(srv, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Source Chat', model: 'acme/stub-model' }) })).json.chat;
     const metaFile = path.join(srv.state, 'data', 'chats', chat.id, 'meta.json');
     const rawMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-    rawMeta.acpSessionId = sid; rawMeta.sessionId = sid; rawMeta.syncLine = 5;
+    rawMeta.acpSessionId = sid; rawMeta.sessionId = sid; rawMeta.syncLine = 7;
     fs.writeFileSync(metaFile, JSON.stringify(rawMeta, null, 2));
     const now = Date.now();
     const turn = (k, q, a) => [
@@ -143,12 +145,17 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
     const ftp = path.join(sessDir, forked.id + '.jsonl');
     assert.ok(fs.existsSync(ftp), 'fork transcript should exist');
     const forkLines = fs.readFileSync(ftp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.equal(forkLines.length, 3);
+    assert.equal(forkLines.length, 5);
     assert.equal(forkLines[0].id, forked.id);
-    assert.equal(forkLines[1].message.content[0].text, 'q1');
-    assert.equal(forkLines[2].message.content[0].text, 'r1');
-    assert.notEqual(forkLines[1].id, 'a1');
+    assert.equal(forkLines[1].type, 'effort_change');
+    assert.notEqual(forkLines[1].id, 'e0');
+    assert.equal(forkLines[2].message.content[0].text, 'q1');
+    assert.equal(forkLines[3].message.content[0].text, 'r1');
+    assert.notEqual(forkLines[2].id, 'a1');
     assert.equal(forkLines[2].parentId, forkLines[1].id);
+    assert.equal(forkLines[3].parentId, forkLines[2].id);
+    assert.equal(forkLines[4].type, 'effort_change');
+    assert.equal(forkLines[4].parentId, forkLines[3].id);
     assert.equal(forkLines[0].cwd, projectDir);
     const forkMeta = JSON.parse(fs.readFileSync(path.join(sessDir, forked.id + '.meta.json'), 'utf8'));
     assert.equal(forkMeta.parentSessionId, sid);
@@ -159,8 +166,8 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
     const stream = r.text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     assert.ok(stream.some((x) => x.kind === 'cmdc' && x.payload && x.payload.type === 'result'));
     const trimmed = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.equal(trimmed.length, 3, 'transcript should keep only the first turn');
-    assert.equal(trimmed[2].message.content[0].text, 'r1');
+    assert.equal(trimmed.length, 5, 'transcript should keep only the first turn');
+    assert.equal(trimmed[3].message.content[0].text, 'r1');
     const after = await api(srv, '/api/chats/' + chat.id + '?since=0');
     const deltas = after.json.records.filter((x) => x.kind === 'cmdc' && x.payload && x.payload.type === 'event' && x.payload.event.type === 'text_delta');
     assert.deepEqual(deltas.map((x) => x.payload.event.delta), ['r1']);
@@ -215,6 +222,28 @@ test('http: security headers, gzip compression, etag and version endpoint', asyn
   const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8'));
   assert.equal(verJson.version, pkg.version);
   assert.equal(verJson.latest, null);
+});
+
+test('send retries a settling model switch and serializes session setup', async () => {
+  const s = await startServer({ env: { STUB_MODEL_SETTLING: '2' } });
+  try {
+    const projectDir = path.join(s.base, 'settle-project');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const pj = await api(s, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Settle' }) });
+    const chat = (await api(s, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Settle Chat', model: 'acme/stub-model', effort: 'high' }) })).json.chat;
+    const [optRes, sendRes] = await Promise.all([
+      api(s, '/api/chats/' + chat.id + '/options'),
+      api(s, '/api/chats/' + chat.id + '/send', { method: 'POST', body: JSON.stringify({ text: 'hello settle' }) }),
+    ]);
+    assert.equal(optRes.res.status, 200);
+    assert.equal(optRes.json.error, undefined);
+    assert.equal(sendRes.res.status, 200);
+    const records = sendRes.text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    assert.ok(records.some((r) => r.kind === 'cmdc' && r.payload && r.payload.type === 'result' && r.payload.subtype === 'success'));
+    assert.ok(!records.some((r) => r.kind === 'error' && /settling/i.test(r.message || '')), 'no settling warnings expected');
+    const got = await api(s, '/api/chats/' + chat.id + '?since=0');
+    assert.equal(got.json.records.filter((r) => r.kind === 'error').length, 0);
+  } finally { await s.stop(); }
 });
 
 test('startup: CLI flags in help and npm update check notice', async () => {

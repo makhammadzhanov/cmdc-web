@@ -1040,14 +1040,39 @@ async function ensureSession(meta) {
   return { sessionId: sid, client };
 }
 
+function isSettlingError(e) {
+  return /model switch is settling/i.test(String((e && e.message) || e || ''));
+}
+async function callWithSettleRetry(fn, tries = 30, delayMs = 150) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(); }
+    catch (e) {
+      lastErr = e;
+      if (!isSettlingError(e)) throw e;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  throw lastErr;
+}
+const setupChains = new Map();
+function queueSetup(chatId, fn) {
+  const prev = setupChains.get(chatId) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const guard = run.catch(() => {});
+  setupChains.set(chatId, guard);
+  guard.finally(() => { if (setupChains.get(chatId) === guard) setupChains.delete(chatId); });
+  return run;
+}
+
 async function applySettings(meta, sessionId, client, warnings) {
   const warningsList = warnings || [];
   try {
-    await client.call('session/set_mode', { sessionId, modeId: MODE_MAP[meta.permissionMode || 'default'] || 'default' });
+    await callWithSettleRetry(() => client.call('session/set_mode', { sessionId, modeId: MODE_MAP[meta.permissionMode || 'default'] || 'default' }));
   } catch (e) { warningsList.push('mode: ' + e.message); }
   if (meta.model) {
     try {
-      const rModel = await client.call('session/set_config_option', { sessionId, configId: 'model', value: meta.model });
+      const rModel = await callWithSettleRetry(() => client.call('session/set_config_option', { sessionId, configId: 'model', value: meta.model }));
       const entry = sessionsById.get(sessionId);
       if (entry && rModel && Array.isArray(rModel.configOptions) && rModel.configOptions.length) entry.configOptions = rModel.configOptions;
     } catch (e) { warningsList.push('model: ' + e.message); }
@@ -1059,7 +1084,7 @@ async function applySettings(meta, sessionId, client, warnings) {
       meta.effort = undefined;
       try { saveMeta(meta); } catch {}
     } else {
-      try { await client.call('session/set_config_option', { sessionId, configId: 'effort', value: meta.effort }); }
+      try { await callWithSettleRetry(() => client.call('session/set_config_option', { sessionId, configId: 'effort', value: meta.effort })); }
       catch (e) {
         if (/Unknown effort/i.test(e.message || '')) {
           meta.effort = undefined;
@@ -1153,8 +1178,11 @@ async function startSend(res, chatId, body, meta) {
   let sessionId, client;
   const warnings = [];
   try {
-    ({ sessionId, client } = await ensureSession(meta));
-    await applySettings(meta, sessionId, client, warnings);
+    ({ sessionId, client } = await queueSetup(chatId, async () => {
+      const r = await ensureSession(meta);
+      await applySettings(meta, r.sessionId, r.client, warnings);
+      return r;
+    }));
   } catch (e) {
     return json(res, 502, { error: 'cmdc acp: ' + (e.message || String(e)) });
   }
@@ -1195,7 +1223,7 @@ async function startSend(res, chatId, body, meta) {
   rec(chatId, ctx, { ts: Date.now(), kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: 1 } } });
   for (const w of warnings) rec(chatId, ctx, { ts: Date.now(), kind: 'error', message: 'session setup: ' + w });
 
-  client.call('session/prompt', { sessionId, prompt: blocks })
+  callWithSettleRetry(() => client.call('session/prompt', { sessionId, prompt: blocks }))
     .then((result) => finishPrompt(ctx, result, null))
     .catch((err) => finishPrompt(ctx, null, err));
 }
@@ -1233,13 +1261,13 @@ function cloneTranscriptPrefix(prefixLines, newId) {
   const idMap = new Map();
   for (let k = 1; k < prefixLines.length; k++) {
     let e; try { e = JSON.parse(prefixLines[k]); } catch { out.push(prefixLines[k]); continue; }
-    if (e && e.type === 'message') {
+    if (e && typeof e === 'object' && typeof e.id === 'string') {
       const oldId = e.id;
       const newMsgId = crypto.randomBytes(4).toString('hex');
-      if (oldId) idMap.set(oldId, newMsgId);
+      idMap.set(oldId, newMsgId);
       e.id = newMsgId;
       if (e.parentId) e.parentId = idMap.get(e.parentId) || null;
-      if (e.message && e.message.meta && e.message.meta.messageId) e.message.meta.messageId = crypto.randomUUID();
+      if (e.type === 'message' && e.message && e.message.meta && e.message.meta.messageId) e.message.meta.messageId = crypto.randomUUID();
     }
     out.push(JSON.stringify(e));
   }
@@ -2228,8 +2256,11 @@ const server = http.createServer(async (req, res) => {
 
       if (action === 'options' && req.method === 'GET') {
         try {
-          const { sessionId, client } = await ensureSession(meta);
-          if (!promptByChat.has(id)) await applySettings(meta, sessionId, client, []);
+          const { sessionId, client } = await queueSetup(id, async () => {
+            const r = await ensureSession(meta);
+            if (!promptByChat.has(id)) await applySettings(meta, r.sessionId, r.client, []);
+            return r;
+          });
           const e = sessionsById.get(sessionId) || {};
           return json(res, 200, {
             configOptions: e.configOptions || [],

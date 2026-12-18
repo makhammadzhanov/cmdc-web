@@ -14,6 +14,7 @@ if (process.argv.includes('--list-models')) {
 }
 
 let buf = '';
+let modelSettlingLeft = Number(process.env.STUB_MODEL_SETTLING || 0);
 function send(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
 }
@@ -34,7 +35,13 @@ process.stdin.on('data', (chunk) => {
     else if (m === 'session/new') send(msg.id, { sessionId: 'stub-' + process.pid + '-' + Date.now(), modes: { currentModeId: 'default', availableModes: [] }, configOptions: [] });
     else if (m === 'session/resume') send(msg.id, { modes: { currentModeId: 'default', availableModes: [] }, configOptions: [] });
     else if (m === 'session/load') send(msg.id, {});
-    else if (m === 'session/set_mode' || m === 'session/set_config_option') send(msg.id, { configOptions: [] });
+    else if (m === 'session/set_mode') send(msg.id, { configOptions: [] });
+    else if (m === 'session/set_config_option') {
+      if (msg.params && msg.params.configId === 'model' && modelSettlingLeft > 0) {
+        modelSettlingLeft--;
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'A model switch is settling for this session; try again in a moment' } }) + '\n');
+      } else send(msg.id, { configOptions: [] });
+    }
     else if (m === 'session/prompt') send(msg.id, { stopReason: 'end_turn' });
     else if (m === 'session/cancel') send(msg.id, {});
     else if (m === 'session/list') send(msg.id, { sessions: [] });
