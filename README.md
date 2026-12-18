@@ -279,12 +279,6 @@ Run with `npm start` (or `node server.mjs`). No build step and no runtime depend
 
 Smoke tests use the built-in Node test runner (`npm test`): API tests run with a bundled cmdc stub, and the UI test uses a local Chrome/Chromium when available (skipped otherwise).
 
-### Publishing
-
-Local release: bump the version, commit `chore(release): vX.Y.Z`, push, then run `npm stage publish` (confirm 2FA) and approve the staged version with `npm stage list` / `npm stage approve <id>` or on npmjs.com.
-
-The optional workflow `.github/workflows/release.yml` (Actions → **Release to npm** → Run workflow) runs the tests and stages a release with provenance through npm Trusted Publishing. Configure the trusted publisher once on npmjs.com: package **Settings → Trusted Publisher → GitHub Actions**, user `makhammadzhanov`, repository `cmdc-web`, workflow filename `release.yml`, environment left empty. Then run the workflow and approve the staged version on npmjs.com or with `npm stage list` / `npm stage approve <id>`.
-
 ## Contributing
 
 Issues and pull requests are welcome. Please keep changes focused, test them locally (Windows/Linux), and describe user-visible changes.
