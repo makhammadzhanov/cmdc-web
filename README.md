@@ -17,7 +17,7 @@ cmdc-web
 
 Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by the server), and create your first project.
 
-[Русская версия README](https://github.com/makhammadzhanov/cmdc-web/blob/main/README.ru.md)
+[Русская версия README](https://github.com/makhammadzhanov/cmdc-web/blob/main/docs/README.ru.md)
 
 ## Screenshots
 

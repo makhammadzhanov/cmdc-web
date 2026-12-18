@@ -16,7 +16,7 @@ cmdc-web
 
 Откройте `http://127.0.0.1:8787`, введите токен из `.env` (сервер его не печатает) и создайте первый проект.
 
-[English README](README.md)
+[English README](../README.md)
 
 ## Скриншоты
 
