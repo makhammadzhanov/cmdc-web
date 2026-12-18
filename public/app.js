@@ -3448,6 +3448,29 @@ $('#logoutBtn').onclick = async () => {
 };
 
 // ---------- boot ----------
+function verCmp(a, b) {
+  const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const x = pa[i] || 0, y = pb[i] || 0; if (x !== y) return x - y; }
+  return 0;
+}
+async function loadVersionInfo() {
+  try {
+    const res = await fetch('/api/version', { headers: token ? { 'X-Auth-Token': token } : {}, cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    if (!j || !j.latest || !j.version) return;
+    if (verCmp(j.latest, j.version) <= 0) return;
+    try { if (localStorage.getItem('cmdc_update_dismissed') === j.latest) return; } catch {}
+    const el = $('#updateBanner');
+    if (!el) return;
+    el.innerHTML = '<span class="ub-text">' + esc(t('updateAvailableBanner', { latest: j.latest, current: j.version })) + '</span><code class="ub-cmd">npm install -g cmdc-web@latest</code><button type="button" class="ub-close" title="' + esc(t('close')) + '">✕</button>';
+    el.classList.remove('hidden');
+    el.querySelector('.ub-close').onclick = () => {
+      el.classList.add('hidden');
+      try { localStorage.setItem('cmdc_update_dismissed', j.latest); } catch {}
+    };
+  } catch {}
+}
 async function boot() {
   try {
     const params = new URLSearchParams(location.hash.slice(1));
@@ -3455,6 +3478,7 @@ async function boot() {
     if (h) currentHost = h;
     await loadHosts();
     await Promise.all([loadProjects(), loadChats()]);
+    loadVersionInfo();
     getModels().then(() => { updateHeader(); }).catch(() => {});
     const wanted = params.get('chat') || localStorage.getItem('cmdc_current_chat');
     if (wanted && chats.some((c) => c.id === wanted)) {

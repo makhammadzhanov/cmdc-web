@@ -1,5 +1,6 @@
-const CACHE = 'cmdc-web-v2';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/locales/ru.js', '/locales/en.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const VERSION = '__CMDC_VERSION__';
+const CACHE = 'cmdc-web-' + VERSION;
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/locales/ru.js', '/locales/en.js', '/locales/server-errors.ru.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -7,7 +8,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('cmdc-web-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 

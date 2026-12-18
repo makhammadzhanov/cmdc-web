@@ -6,6 +6,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import os from 'node:os';
+import zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir();
@@ -46,6 +47,7 @@ try { WEB_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.jso
 const OPEN_ON_START = process.argv.includes('--open') || process.env.CMDC_WEB_OPEN === '1';
 const NO_UPDATE_CHECK = process.env.CMDC_WEB_NO_UPDATE_CHECK === '1' || process.argv.includes('--no-update-check');
 const UPDATE_URL = process.env.CMDC_WEB_UPDATE_URL || 'https://registry.npmjs.org/cmdc-web/latest';
+let LATEST_VERSION = null;
 
 fs.mkdirSync(CHATS_DIR, { recursive: true });
 fs.mkdirSync(TRASH_DIR, { recursive: true });
@@ -123,10 +125,35 @@ function listDrives() {
   }
   return drives;
 }
+const COMPRESSIBLE_RE = /^(text\/|application\/(json|javascript|manifest\+json|xml)|image\/svg\+xml)/i;
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+};
+function applySecurityHeaders(req, res) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+}
+function acceptsGzip(req) {
+  return /\bgzip\b/.test(String((req && req.headers && req.headers['accept-encoding']) || ''));
+}
+function sendBody(req, res, code, headers, body, compressible) {
+  const h = { ...headers };
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  if (compressible && buf.length >= 1024 && acceptsGzip(req)) {
+    buf = zlib.gzipSync(buf, { level: 6 });
+    h['Content-Encoding'] = 'gzip';
+  }
+  if (compressible) h['Vary'] = 'Accept-Encoding';
+  h['Content-Length'] = buf.length;
+  res.writeHead(code, h);
+  res.end(buf);
+}
 function json(res, code, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
-  res.end(body);
+  const body = Buffer.from(JSON.stringify(obj));
+  sendBody(res._req || null, res, code, { 'Content-Type': 'application/json; charset=utf-8' }, body, true);
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -1598,15 +1625,28 @@ function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? '/index.html' : pathname;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end('forbidden'); return; }
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404); res.end('not found'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(buf);
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404); res.end('not found'); return; }
+    const type = MIME[path.extname(file)] || 'application/octet-stream';
+    const isSw = path.basename(file) === 'sw.js';
+    const etag = isSw ? 'W/"sw-' + WEB_VERSION + '"' : 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' });
+      res.end();
+      return;
+    }
+    fs.readFile(file, (err2, buf) => {
+      if (err2) { res.writeHead(404); res.end('not found'); return; }
+      if (isSw) buf = Buffer.from(buf.toString('utf8').replace(/__CMDC_VERSION__/g, WEB_VERSION));
+      sendBody(req, res, 200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: etag }, buf, COMPRESSIBLE_RE.test(type));
+    });
   });
 }
 
 // --- router ---
 const server = http.createServer(async (req, res) => {
+  res._req = req;
+  applySecurityHeaders(req, res);
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
 
@@ -1629,6 +1669,10 @@ const server = http.createServer(async (req, res) => {
   ensureSessionCookie(req, res);
 
   try {
+    if (pathname === '/api/version' && req.method === 'GET') {
+      return json(res, 200, { version: WEB_VERSION, latest: LATEST_VERSION });
+    }
+
     if (pathname === '/api/chats' && req.method === 'GET') {
       const ids = fs.readdirSync(CHATS_DIR).filter(validId);
       const chats = ids.map(loadMeta).filter(Boolean)
@@ -2392,6 +2436,7 @@ async function checkForUpdates() {
     if (!res.ok) return;
     const j = await res.json();
     const latest = j && j.version;
+    if (latest) LATEST_VERSION = latest;
     if (latest && cmpVersions(latest, WEB_VERSION) > 0) {
       console.log('');
       console.log('Update available: cmdc-web ' + WEB_VERSION + ' -> ' + latest);

@@ -352,6 +352,7 @@ export default {
   "unpinChat": "Открепить чат",
   "untitled": "Без названия",
   "up": "(наверх)",
+  "updateAvailableBanner": "Доступно обновление: cmdc-web {latest} (сейчас {current})",
   "urlForHttp": "URL (для http)",
   "user": "Пользователь",
   "viewAndEditWhatTheAgentRemembers": "Просмотр и редактирование того, что агент запомнил о ваших предпочтениях — глобально и по текущему проекту.",

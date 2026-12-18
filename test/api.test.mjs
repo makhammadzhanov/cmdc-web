@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { startServer, api, delay } from './helpers.mjs';
 
@@ -170,6 +171,52 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
   }
 });
 
+test('http: security headers, gzip compression, etag and version endpoint', async () => {
+  const rawGet = (urlPath, headers = {}) => new Promise((resolve, reject) => {
+    const u = new URL(server.url + urlPath);
+    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  const html = await rawGet('/', { 'Accept-Encoding': 'gzip' });
+  assert.equal(html.status, 200);
+  assert.equal(html.headers['x-content-type-options'], 'nosniff');
+  assert.equal(html.headers['referrer-policy'], 'no-referrer');
+  assert.equal(html.headers['x-frame-options'], 'DENY');
+  assert.match(html.headers['content-security-policy'] || '', /default-src 'self'/);
+  assert.match(html.headers['content-security-policy'] || '', /frame-ancestors 'none'/);
+  assert.equal(html.headers['content-encoding'], 'gzip');
+  assert.match(html.headers['vary'] || '', /Accept-Encoding/);
+  assert.match(zlib.gunzipSync(html.body).toString('utf8'), /app\.js/);
+  const etag = html.headers.etag;
+  assert.ok(etag);
+  const cached = await rawGet('/', { 'If-None-Match': etag });
+  assert.equal(cached.status, 304);
+  assert.equal(cached.body.length, 0);
+
+  const css = await rawGet('/styles.css', { 'Accept-Encoding': 'gzip' });
+  assert.equal(css.headers['content-encoding'], 'gzip');
+  assert.ok(zlib.gunzipSync(css.body).toString('utf8').length > 1000);
+
+  const sw = await rawGet('/sw.js');
+  assert.equal(sw.status, 200);
+  const swText = sw.body.toString('utf8');
+  assert.ok(!swText.includes('__CMDC_VERSION__'), 'sw.js version placeholder should be replaced');
+  assert.ok(swText.includes('cmdc-web-'));
+
+  const apiVer = await rawGet('/api/version', { 'X-Auth-Token': server.token });
+  assert.equal(apiVer.status, 200);
+  assert.match(apiVer.headers['content-security-policy'] || '', /default-src 'self'/);
+  const verJson = JSON.parse(apiVer.body.toString('utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(verJson.version, pkg.version);
+  assert.equal(verJson.latest, null);
+});
+
 test('startup: CLI flags in help and npm update check notice', async () => {
   const cwd = path.resolve(import.meta.dirname, '..');
   const help = spawnSync(process.execPath, ['bin/cmdc-web.mjs', '--help'], { cwd, encoding: 'utf8' });
@@ -190,6 +237,10 @@ test('startup: CLI flags in help and npm update check notice', async () => {
       for (let i = 0; i < 40; i++) { log = s.log(); if (log.includes('Update available')) break; await delay(100); }
       assert.match(log, /Update available: cmdc-web \d+\.\d+\.\d+ -> 99\.0\.0/);
       assert.match(log, /npm install -g cmdc-web@latest/);
+      const ver = await api(s, '/api/version');
+      assert.equal(ver.res.status, 200);
+      assert.equal(ver.json.latest, '99.0.0');
+      assert.equal(ver.json.version, JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8')).version);
     } finally { await s.stop(); }
   } finally { await new Promise((resolve) => fake.close(resolve)); }
 });

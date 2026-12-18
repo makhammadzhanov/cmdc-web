@@ -352,6 +352,7 @@ export default {
   "unpinChat": "Unpin chat",
   "untitled": "Untitled",
   "up": "(up)",
+  "updateAvailableBanner": "Update available: cmdc-web {latest} (current {current})",
   "urlForHttp": "URL (for http)",
   "user": "User",
   "viewAndEditWhatTheAgentRemembers": "View and edit what the agent remembers about your preferences — globally and for the current project.",
