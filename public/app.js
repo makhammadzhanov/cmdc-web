@@ -1,9 +1,11 @@
 import ru from './locales/ru.js';
 import en from './locales/en.js';
 import serverErrorsRu from './locales/server-errors.ru.js';
+import { esc, verCmp, messagePlainText, messageQuoteText, quoteExcerpt } from './lib/text.js';
+import { md as mdCore } from './lib/markdown.js';
+import { unifiedToRows, renderUnifiedRows, diffToText, renderDiff as renderDiffCore } from './lib/diff.js';
 
 const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const LANGS = { ru, en };
 const LANG = (() => {
@@ -206,233 +208,9 @@ $('#authSave').onclick = async () => {
 $('#authToken').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#authSave').click(); });
 
 // ---------- markdown ----------
-const CODE_KW = {
-  js: new Set('const let var function return if else for while do switch case break continue new class extends import from export default async await try catch finally throw typeof instanceof in of this null undefined true false void delete yield static get set super interface type enum implements public private protected readonly as keyof namespace declare'.split(' ')),
-  py: new Set('def class return if elif else for while in not and or is None True False import from as try except finally with lambda yield async await pass break continue raise global nonlocal assert del'.split(' ')),
-  json: new Set('true false null'.split(' ')),
-  sh: new Set('if then else elif fi for in do done while case esac function export local echo cd exit return set unset source alias sudo'.split(' ')),
-  go: new Set('package import func var const type struct interface return if else for range switch case break continue defer go map chan select nil true false'.split(' ')),
-  rust: new Set('fn let mut const static struct enum impl trait pub use mod match if else for while loop return break continue async await move ref self Self Some None Ok Err true false'.split(' ')),
-  sql: new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE JOIN LEFT RIGHT INNER ON GROUP BY ORDER LIMIT OFFSET AS AND OR NOT NULL CREATE TABLE ALTER DROP'.split(' ')),
-  c: new Set('int char float double void long short unsigned signed struct union enum typedef const static return if else for while do switch case break continue sizeof include define true false new delete class public private protected virtual override async await try catch throw bool string auto namespace using'.split(' ')),
-  ruby: new Set('def end class module if elsif else unless while do return require attr_accessor puts true false nil self yield begin rescue ensure raise'.split(' ')),
-  lua: new Set('function end local if then else elseif for in do while repeat until return true false nil and or not break'.split(' ')),
-  ps: new Set('function param begin end process if else elseif foreach for while switch return try catch finally throw break continue $TRUE $FALSE $NULL'.split(' ')),
-  r: new Set('function if else for while repeat return library require TRUE FALSE NULL NA break next'.split(' ')),
-  perl: new Set('my our sub if elsif else unless while for foreach return use package require last next die warn print'.split(' ')),
-  docker: new Set('FROM RUN CMD COPY ADD ENV EXPOSE WORKDIR ENTRYPOINT VOLUME USER ARG LABEL HEALTHCHECK SHELL AS'.split(' ')),
-  yml: new Set('true false null yes no on off'.split(' ')),
-};
-function codeLangInfo(lang) {
-  const l = String(lang || '').trim().toLowerCase();
-  if (/^(js|javascript|jsx|mjs|cjs|ts|typescript|tsx)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: true, kw: CODE_KW.js };
-  if (/^(py|python)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.py };
-  if (/^(json|jsonc)$/.test(l)) return { line: null, block: null, template: false, kw: CODE_KW.json };
-  if (/^(sh|bash|zsh|shell|console|fish)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.sh };
-  if (/^(yml|yaml|toml|ini)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.yml };
-  if (/^(rb|ruby)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.ruby };
-  if (/^(lua)$/.test(l)) return { line: '--', block: ['--[[', ']]'], template: false, kw: CODE_KW.lua };
-  if (/^(ps1|powershell|pwsh)$/.test(l)) return { line: '#', block: ['<#', '#>'], template: false, kw: CODE_KW.ps, ci: true };
-  if (/^(r)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.r };
-  if (/^(pl|perl|pm)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.perl };
-  if (/^(dockerfile|docker)$/.test(l)) return { line: '#', block: null, template: false, kw: CODE_KW.docker, ci: true };
-  if (/^(env|properties|conf|cfg)$/.test(l)) return { line: '#', block: null, template: false, kw: new Set() };
-  if (/^(css|scss|less)$/.test(l)) return { line: null, block: ['/*', '*/'], template: false, kw: new Set() };
-  if (/^(html|xml|svg)$/.test(l)) return { line: null, block: ['<!--', '-->'], template: false, kw: new Set() };
-  if (/^(go|golang)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: true, kw: CODE_KW.go };
-  if (/^(rs|rust)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: false, kw: CODE_KW.rust };
-  if (l === 'sql') return { line: '--', block: ['/*', '*/'], template: false, kw: CODE_KW.sql, ci: true };
-  if (/^(c|cpp|c\+\+|h|hpp|cs|csharp|java|kotlin|kt|swift|php|scala|dart)$/.test(l)) return { line: '//', block: ['/*', '*/'], template: false, kw: CODE_KW.c };
-  return { line: null, block: null, template: false, kw: new Set() };
-}
-function highlightCode(code, lang) {
-  const raw = String(code || '');
-  const info = codeLangInfo(lang);
-  let out = '', i = 0;
-  while (i < raw.length) {
-    if (info.line && raw.startsWith(info.line, i)) {
-      let end = raw.indexOf('\n', i);
-      if (end < 0) end = raw.length;
-      out += '<span class="tok-com">' + esc(raw.slice(i, end)) + '</span>';
-      i = end;
-      continue;
-    }
-    if (info.block && raw.startsWith(info.block[0], i)) {
-      let end = raw.indexOf(info.block[1], i + info.block[0].length);
-      end = end < 0 ? raw.length : end + info.block[1].length;
-      out += '<span class="tok-com">' + esc(raw.slice(i, end)) + '</span>';
-      i = end;
-      continue;
-    }
-    const ch = raw[i];
-    if (ch === '"' || ch === "'" || (ch === '`' && info.template)) {
-      let j = i + 1;
-      while (j < raw.length) {
-        if (raw[j] === '\\') { j += 2; continue; }
-        if (raw[j] === ch) { j++; break; }
-        if (raw[j] === '\n' && ch !== '`') break;
-        j++;
-      }
-      out += '<span class="tok-str">' + esc(raw.slice(i, j)) + '</span>';
-      i = j;
-      continue;
-    }
-    if (/[0-9]/.test(ch) && (i === 0 || !/[A-Za-z0-9_$]/.test(raw[i - 1]))) {
-      const m = raw.slice(i).match(/^0[xX][0-9a-fA-F_]+|^0[bB][01_]+|^\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/);
-      if (m) {
-        out += '<span class="tok-num">' + esc(m[0]) + '</span>';
-        i += m[0].length;
-        continue;
-      }
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      let j = i + 1;
-      while (j < raw.length && /[\w$]/.test(raw[j])) j++;
-      const word = raw.slice(i, j);
-      if (info.kw.has(info.ci ? word.toUpperCase() : word)) out += '<span class="tok-kw">' + esc(word) + '</span>';
-      else out += esc(word);
-      i = j;
-      continue;
-    }
-    out += esc(ch);
-    i++;
-  }
-  return out;
-}
 let codeWrap = false;
 try { codeWrap = localStorage.getItem('cmdc_codewrap') === '1'; } catch {}
-function diffCodeHtml(code) {
-  return String(code || '').split('\n').map((l) => {
-    let cls = '';
-    if (/^(\+\+\+|---|@@|diff |index )/.test(l)) cls = 'ctx';
-    else if (l.startsWith('+')) cls = 'a';
-    else if (l.startsWith('-')) cls = 'd';
-    return '<span class="dl' + (cls ? ' ' + cls : '') + '">' + esc(l) + '</span>';
-  }).join('');
-}
-function codeBlockHtml(entry) {
-  const lang = String(entry.lang || '').trim().slice(0, 24) || 'text';
-  const code = entry.code || '';
-  const isDiff = /^(diff|patch)$/i.test(lang);
-  const body = isDiff ? diffCodeHtml(code) : highlightCode(code, lang);
-  return '<div class="code-wrap' + (codeWrap ? ' wrap' : '') + '"><div class="code-head"><span class="code-lang">' + esc(lang) + '</span><span class="code-actions"><button type="button" class="code-btn" data-wrap-code="1" title="' + esc(t('wrapLines')) + '">↵ ' + esc(t('wrapLines')) + '</button><button type="button" class="code-copy" data-copy-code="1">⧉ ' + esc(t('copy')) + '</button></span></div><pre class="code"><code>' + body + '</code></pre></div>';
-}
-function splitTableRow(line) {
-  let s = String(line || '').trim();
-  if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|')) s = s.slice(0, -1);
-  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
-}
-function isTableSep(line) {
-  const s = String(line || '').trim();
-  if (!s.includes('-') || !s.includes('|')) return false;
-  return /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(s);
-}
-function buildListHtml(items, inline) {
-  let pos = 0;
-  const taskRe = /^\[([ xX])\]\s+(.*)$/;
-  const itemInner = (text) => {
-    const tm = text.match(taskRe);
-    if (tm) {
-      const done = tm[1].toLowerCase() === 'x';
-      return { cls: ' class="task' + (done ? ' done' : '') + '"', html: '<label class="md-task"><input type="checkbox" disabled' + (done ? ' checked' : '') + '><span>' + inline(tm[2]) + '</span></label>' };
-    }
-    return { cls: '', html: inline(text) };
-  };
-  const build = (minIndent) => {
-    const ordered = items[pos].ordered;
-    let html = ordered ? '<ol>' : '<ul>';
-    while (pos < items.length && items[pos].indent >= minIndent) {
-      const it = items[pos];
-      pos++;
-      const inner = itemInner(it.text);
-      html += '<li' + inner.cls + '>' + inner.html;
-      if (pos < items.length && items[pos].indent > it.indent) html += build(items[pos].indent);
-      html += '</li>';
-    }
-    return html + (ordered ? '</ol>' : '</ul>');
-  };
-  return build(items[0].indent);
-}
-function md(src) {
-  const codes = [];
-  let s = String(src ?? '');
-  s = s.replace(/```([^\n]*)\n?([\s\S]*?)```/g, (_, info, code) => {
-    const lang = String(info || '').trim().split(/\s+/)[0].replace(/[^\w#+.-]+/g, '').slice(0, 24);
-    codes.push({ lang, code: code.replace(/\n$/, '') });
-    return '\u0000' + (codes.length - 1) + '\u0000';
-  });
-  const inline = (t) => esc(t)
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
-    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-  const lines = s.split('\n');
-  let out = '', para = [];
-  const flushPara = () => { if (para.length) { out += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
-  const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const t = raw.trim();
-    const ph = t.match(/^\u0000(\d+)\u0000$/);
-    if (ph) { flushPara(); out += codeBlockHtml(codes[+ph[1]]); continue; }
-    if (!t) { flushPara(); continue; }
-    const h = t.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { flushPara(); out += '<div class="md-h md-h' + h[1].length + '">' + inline(h[2]) + '</div>'; continue; }
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { flushPara(); out += '<hr>'; continue; }
-    if (t.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
-      flushPara();
-      const head = splitTableRow(t);
-      const sep = splitTableRow(lines[i + 1]);
-      const aligns = head.map((_, k) => {
-        const c = sep[k] || '';
-        if (/^:-+:$/.test(c)) return 'center';
-        if (/-+:$/.test(c)) return 'right';
-        if (/^:-+/.test(c)) return 'left';
-        return '';
-      });
-      i++;
-      let html = '<div class="md-table-wrap"><table class="md-table"><thead><tr>' + head.map((c, k) => '<th' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>';
-      while (i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|')) {
-        i++;
-        const cells = splitTableRow(lines[i]);
-        html += '<tr>' + head.map((_, k) => '<td' + (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : '') + '>' + inline(cells[k] || '') + '</td>').join('') + '</tr>';
-      }
-      out += html + '</tbody></table></div>';
-      continue;
-    }
-    if (listRe.test(raw)) {
-      flushPara();
-      const items = [];
-      while (i < lines.length) {
-        const m = lines[i].match(listRe);
-        if (!m) break;
-        items.push({ indent: m[1].replace(/\t/g, '    ').length, ordered: /\d/.test(m[2]), text: m[3] });
-        i++;
-      }
-      i--;
-      out += buildListHtml(items, inline);
-      continue;
-    }
-    const bq = raw.match(/^\s*>\s?(.*)$/);
-    if (bq) {
-      flushPara();
-      const q = [bq[1]];
-      while (i + 1 < lines.length) {
-        const m2 = lines[i + 1].match(/^\s*>\s?(.*)$/);
-        if (!m2) break;
-        q.push(m2[1]); i++;
-      }
-      out += '<blockquote>' + q.map(inline).join('<br>') + '</blockquote>';
-      continue;
-    }
-    para.push(raw);
-  }
-  flushPara();
-  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => codeBlockHtml(codes[+i]));
-  return out;
-}
+function md(src) { return mdCore(src, { t, codeWrap }); }
 
 // ---------- reducer ----------
 function curAssistant() {
@@ -637,127 +415,7 @@ function diffCounts(d) {
 }
 let diffSplit = false;
 try { diffSplit = localStorage.getItem('cmdc_diff_split') === '1'; } catch {}
-function lcsDiffOps(a, b) {
-  let pre = 0, suf = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
-  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
-  const ops = [];
-  for (let i = 0; i < pre; i++) ops.push(['=', a[i]]);
-  const am = a.slice(pre, a.length - suf), bm = b.slice(pre, b.length - suf);
-  if (am.length * bm.length > 400000) {
-    for (const line of am) ops.push(['-', line]);
-    for (const line of bm) ops.push(['+', line]);
-  } else {
-    const n = am.length, m = bm.length, w = m + 1;
-    const dp = new Int32Array((n + 1) * w);
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        dp[i * w + j] = am[i] === bm[j] ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
-      }
-    }
-    let i = 0, j = 0;
-    while (i < n && j < m) {
-      if (am[i] === bm[j]) { ops.push(['=', am[i]]); i++; j++; }
-      else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { ops.push(['-', am[i]]); i++; }
-      else { ops.push(['+', bm[j]]); j++; }
-    }
-    while (i < n) ops.push(['-', am[i++]]);
-    while (j < m) ops.push(['+', bm[j++]]);
-  }
-  for (let i = a.length - suf; i < a.length; i++) ops.push(['=', a[i]]);
-  return ops;
-}
-function opsToRows(ops) {
-  const rows = [];
-  let i = 0;
-  while (i < ops.length) {
-    if (ops[i][0] === '=') { rows.push({ l: { text: ops[i][1] }, r: { text: ops[i][1] } }); i++; continue; }
-    const dels = [], adds = [];
-    while (i < ops.length && ops[i][0] !== '=') { if (ops[i][0] === '-') dels.push(ops[i][1]); else adds.push(ops[i][1]); i++; }
-    const n = Math.max(dels.length, adds.length);
-    for (let k = 0; k < n; k++) {
-      rows.push({ l: k < dels.length ? { text: dels[k], cls: 'd' } : null, r: k < adds.length ? { text: adds[k], cls: 'a' } : null });
-    }
-  }
-  return rows;
-}
-function splitCell(side) {
-  if (!side) return '<div class="sbs-cell empty"></div>';
-  return '<div class="sbs-cell' + (side.cls ? ' ' + side.cls : '') + '">' + (side.no != null ? '<span class="sbs-no">' + side.no + '</span>' : '') + '<span class="sbs-txt">' + esc(side.text) + '</span></div>';
-}
-function renderSplitRows(rows, withHead = true) {
-  let h = '<div class="sbs">';
-  if (withHead) h += '<div class="sbs-head"><span>' + esc(t('oldVersion')) + '</span><span>' + esc(t('newVersion')) + '</span></div>';
-  for (const r of rows) h += '<div class="sbs-row">' + splitCell(r.l) + splitCell(r.r) + '</div>';
-  return h + '</div>';
-}
-function unifiedToRows(text) {
-  const lines = String(text || '').split(/\r?\n/);
-  const rows = [];
-  let oldNo = 0, newNo = 0, del = [], add = [];
-  const flush = () => {
-    const n = Math.max(del.length, add.length);
-    for (let k = 0; k < n; k++) rows.push({ l: k < del.length ? del[k] : null, r: k < add.length ? add[k] : null });
-    del = []; add = [];
-  };
-  for (const line of lines) {
-    const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
-    if (m) { flush(); oldNo = +m[1]; newNo = +m[2]; rows.push({ sep: line }); continue; }
-    if (/^(diff --git |index |--- |\+\+\+ |new file mode|deleted file mode|similarity index|rename from|rename to|old mode|new mode)/.test(line)) { flush(); rows.push({ meta: line }); continue; }
-    if (line.startsWith('-')) { del.push({ no: oldNo++, text: line.slice(1), cls: 'd' }); continue; }
-    if (line.startsWith('+')) { add.push({ no: newNo++, text: line.slice(1), cls: 'a' }); continue; }
-    flush();
-    const body = line.startsWith(' ') ? line.slice(1) : line;
-    rows.push({ l: { no: oldNo++, text: body }, r: { no: newNo++, text: body } });
-  }
-  flush();
-  return rows;
-}
-function renderUnifiedRows(rows) {
-  let h = '<div class="sbs"><div class="sbs-head"><span>' + esc(t('oldVersion')) + '</span><span>' + esc(t('newVersion')) + '</span></div>';
-  for (const r of rows) {
-    if (r.sep != null) { h += '<div class="sbs-sep">' + esc(r.sep) + '</div>'; continue; }
-    if (r.meta != null) { h += '<div class="sbs-meta">' + esc(r.meta) + '</div>'; continue; }
-    h += '<div class="sbs-row">' + splitCell(r.l) + splitCell(r.r) + '</div>';
-  }
-  return h + '</div>';
-}
-function diffToText(d) {
-  const path = d.path || 'file';
-  const oldT = d.oldText != null ? String(d.oldText) : '';
-  const newT = d.newText != null ? String(d.newText) : '';
-  const ops = lcsDiffOps(oldT === '' ? [] : oldT.split('\n'), newT === '' ? [] : newT.split('\n'));
-  let out = '--- ' + path + '\n+++ ' + path + '\n';
-  for (const [op, line] of ops) out += (op === '=' ? ' ' : op) + line + '\n';
-  return out;
-}
-function renderDiff(d, mi, bi, di) {
-  const path = d.path || 'file';
-  let h = '<div class="diff"' + (mi != null ? ' data-diff-mi="' + mi + '" data-diff-bi="' + bi + '" data-diff-di="' + di + '"' : '') + '>';
-  h += '<div class="diff-head"><span class="diff-path">' + esc(path) + '</span><span class="diff-actions">'
-    + '<button type="button" class="diff-btn" data-copy-diff-path="1" title="' + esc(t('copyPath')) + '">⧉ ' + esc(t('path')) + '</button>'
-    + '<button type="button" class="diff-btn" data-copy-diff="1" title="' + esc(t('copyDiff')) + '">⧉ diff</button>'
-    + '<button type="button" class="diff-btn' + (diffSplit ? ' on' : '') + '" data-diff-split="1" title="' + esc(t('sideBySide')) + '">⇄</button>'
-    + '</span></div>';
-  if (diffSplit) {
-    const oldT = d.oldText, newT = d.newText;
-    let rows = [];
-    if ((oldT == null || oldT === '') && (newT == null || newT === '')) rows = [];
-    else if (oldT == null || oldT === '') rows = String(newT).split('\n').map((line) => ({ l: null, r: { text: line, cls: 'a' } }));
-    else if (newT == null || newT === '') rows = String(oldT).split('\n').map((line) => ({ l: { text: line, cls: 'd' }, r: null }));
-    else rows = opsToRows(lcsDiffOps(String(oldT).split('\n'), String(newT).split('\n')));
-    h += '<div class="diff-split">' + renderSplitRows(rows) + '</div>';
-  } else {
-    if (d.oldText != null && d.oldText !== '') {
-      h += '<pre class="diff-lines">' + d.oldText.split('\n').map((l) => '<span class="dl del">- ' + esc(l) + '</span>').join('') + '</pre>';
-    }
-    if (d.newText != null && d.newText !== '') {
-      h += '<pre class="diff-lines">' + d.newText.split('\n').map((l) => '<span class="dl add">+ ' + esc(l) + '</span>').join('') + '</pre>';
-    }
-  }
-  h += '</div>';
-  return h;
-}
+function renderDiff(d, mi, bi, di) { return renderDiffCore(d, mi, bi, di, { t, split: diffSplit }); }
 function diffRef(el) {
   if (!el) return null;
   const mi = +el.dataset.diffMi, bi = +el.dataset.diffBi, di = +el.dataset.diffDi;
@@ -832,20 +490,6 @@ async function copyText(text) {
   } catch { return false; }
 }
 
-function messageQuoteText(m) {
-  if (!m) return '';
-  if (m.role === 'user' || m.role === 'error') return String(m.text || '');
-  let text = '';
-  for (const b of m.blocks || []) if (b.type === 'text') text += (text ? '\n' : '') + (b.text || '');
-  return text;
-}
-function quoteExcerpt(raw) {
-  const clean = String(raw || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim()).join('\n');
-  if (clean.length <= 280) return clean;
-  const cut = clean.slice(0, 280);
-  const nl = cut.lastIndexOf('\n');
-  return (nl > 120 ? cut.slice(0, nl) : cut).trimEnd() + '…';
-}
 function quoteMessage(i) {
   const m = msgs[i];
   if (!m || !currentChatId) return;
@@ -862,13 +506,6 @@ function quoteMessage(i) {
   input.setSelectionRange(caret, caret);
   autoGrow();
   try { localStorage.setItem('cmdc_draft_' + currentChatId, input.value); } catch {}
-}
-function messagePlainText(m) {
-  if (!m) return '';
-  if (m.role === 'user' || m.role === 'error') return String(m.text || '');
-  const parts = [];
-  for (const b of m.blocks || []) if (b.type === 'text' && (b.text || '').trim()) parts.push(b.text);
-  return parts.join('\n\n').trim();
 }
 function userCountUpTo(i) {
   let n = 0;
@@ -2991,7 +2628,7 @@ function gitStatusInfo(xy) {
 let gitDiffText = '';
 function renderUnifiedDiff(text) {
   if (!text.trim()) return '<div class="git-empty">' + t('noChanges') + '</div>';
-  if (diffSplit) return '<div class="git-split">' + renderUnifiedRows(unifiedToRows(text)) + '</div>';
+  if (diffSplit) return '<div class="git-split">' + renderUnifiedRows(unifiedToRows(text), { t }) + '</div>';
   const lines = text.split(/\r?\n/);
   const html = lines.map((l) => {
     let cls = '';
@@ -3448,11 +3085,6 @@ $('#logoutBtn').onclick = async () => {
 };
 
 // ---------- boot ----------
-function verCmp(a, b) {
-  const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) { const x = pa[i] || 0, y = pb[i] || 0; if (x !== y) return x - y; }
-  return 0;
-}
 async function loadVersionInfo() {
   try {
     const res = await fetch('/api/version', { headers: token ? { 'X-Auth-Token': token } : {}, cache: 'no-store' });

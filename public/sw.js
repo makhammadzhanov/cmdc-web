@@ -1,6 +1,6 @@
 const VERSION = '__CMDC_VERSION__';
 const CACHE = 'cmdc-web-' + VERSION;
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/locales/ru.js', '/locales/en.js', '/locales/server-errors.ru.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/lib/text.js', '/lib/markdown.js', '/lib/diff.js', '/locales/ru.js', '/locales/en.js', '/locales/server-errors.ru.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
