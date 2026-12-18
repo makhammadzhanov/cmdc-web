@@ -2603,10 +2603,21 @@ async function loadSettingsTab(tab) {
   try {
     if (tab === 'overview') {
       const d = await hapi('/settings/overview');
+      const acc = d.account || {};
+      const kv = (rows) => '<div class="set-kv-grid">' + rows.filter((r) => r[1] !== '' && r[1] != null).map(([k, v, html]) => '<div class="set-kv"><span>' + esc(k) + '</span><b' + (html ? '' : ' title="' + esc(String(v)) + '"') + '>' + (html ? v : esc(String(v))) + '</b></div>').join('') + '</div>';
+      const accRows = [
+        [t('username'), acc.username || '—'],
+        [t('provider'), acc.provider || '—'],
+        [t('plan'), acc.plan || '—'],
+        [t('status'), acc.authenticated === true ? '<span class="badge-ok">' + esc(t('authenticated')) + '</span>' : acc.authenticated === false ? '<span class="badge-off">' + esc(t('notAuthenticated')) + '</span>' : '—', true],
+      ];
+      const sysItems = Array.isArray(d.system) ? d.system : [];
+      const sysHtml = sysItems.length ? kv(sysItems.map((x) => [x.k, x.v])) : setOut(d.info || '', 'cmdc info');
+      const rawBlocks = (String(d.status || '').trim() ? setOut(d.status, 'cmdc status') : '') + (String(d.info || '').trim() && sysItems.length ? setOut(d.info, 'cmdc info') : '');
       body.innerHTML = setPane(
-        setCard(t('account'), setOut(d.whoami || '', 'cmdc whoami'), { icon: '◉' }) +
-        setCard(t('status'), setOut(d.status || '', 'cmdc status'), { icon: '●' }) +
-        setCard(t('system'), setOut(d.info || '', 'cmdc info'), { icon: '▣' })
+        setCard(t('account'), kv(accRows), { icon: '◉' }) +
+        setCard(t('system'), sysHtml, { icon: '▣' }) +
+        (rawBlocks ? '<details class="set-raw"><summary>' + esc(t('rawOutput')) + '</summary>' + rawBlocks + '</details>' : '')
       );
     } else if (tab === 'mcp') {
       const d = await hapi('/settings/mcp');

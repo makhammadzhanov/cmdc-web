@@ -1535,7 +1535,82 @@ function runCmdcAsync(args, timeoutMs = 25000, cwdOverride) {
     child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, code, out: (out || err || '').trim() }); });
   });
 }
-let overviewCache = { at: 0, data: null };
+const cliCache = new Map();
+const cliInflight = new Map();
+function refreshCliCache(key, args, timeoutMs) {
+  if (cliInflight.has(key)) return cliInflight.get(key);
+  const p = runCmdcAsync(args, timeoutMs)
+    .then((r) => { cliCache.set(key, { at: Date.now(), data: r }); return r; })
+    .catch((e) => ({ ok: false, code: -1, out: String((e && e.message) || e) }))
+    .finally(() => { cliInflight.delete(key); });
+  cliInflight.set(key, p);
+  return p;
+}
+function runCmdcCached(key, args, ttlMs = 60 * 1000, timeoutMs) {
+  const hit = cliCache.get(key);
+  const now = Date.now();
+  if (hit && now - hit.at < ttlMs) return Promise.resolve(hit.data);
+  if (hit) {
+    refreshCliCache(key, args, timeoutMs).catch(() => {});
+    return Promise.resolve(hit.data);
+  }
+  return refreshCliCache(key, args, timeoutMs);
+}
+function invalidateCliCache(prefix) {
+  for (const k of [...cliCache.keys()]) if (k === prefix || k.startsWith(prefix + ' ')) cliCache.delete(k);
+}
+const WARM_SETTINGS = process.env.CMDC_WEB_NO_WARM !== '1';
+async function warmSettingsCache() {
+  const tasks = [
+    ['status', ['status']],
+    ['mcp list', ['mcp', 'list']],
+    ['skills list', ['skills', 'list']],
+    ['mods list', ['mods', 'list']],
+    ['taste list', ['taste', 'list']],
+    ['cloud list', ['cloud', 'list']],
+    ['providers --json', ['providers', '--json']],
+  ];
+  let idx = 0;
+  const worker = async () => {
+    while (idx < tasks.length) {
+      const [key, args] = tasks[idx++];
+      await refreshCliCache(key, args).catch(() => {});
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+function parseStatusText(text) {
+  const t = String(text || '');
+  const out = { authenticated: null, username: '', provider: '', plan: '' };
+  if (/Authentication verified|Authenticated as/i.test(t)) out.authenticated = true;
+  else if (/not authenticated|authentication failed|not logged in/i.test(t)) out.authenticated = false;
+  const mu = t.match(/Authenticated as\s+([^\s]+)/i); if (mu) out.username = mu[1];
+  const mp = t.match(/Provider:\s*(.+)/i); if (mp) out.provider = mp[1].trim();
+  const ml = t.match(/Plan:\s*(.+)/i); if (ml) out.plan = ml[1].trim();
+  return out;
+}
+function localSystemInfo() {
+  let version = '';
+  try { version = JSON.parse(fs.readFileSync(path.join(path.dirname(CMDC_ENTRY), '..', 'package.json'), 'utf8')).version || ''; } catch {}
+  const memGb = Math.round(os.totalmem() / 1073741824);
+  const up = Math.floor(os.uptime());
+  const uptime = (Math.floor(up / 3600) ? Math.floor(up / 3600) + 'h ' : '') + Math.floor((up % 3600) / 60) + 'm';
+  let user = ''; try { user = os.userInfo().username; } catch {}
+  const items = [
+    { k: 'Version', v: version || '—' },
+    { k: 'Platform', v: process.platform + ' (' + process.arch + ')' },
+    { k: 'Hostname', v: os.hostname() },
+    { k: 'User', v: user },
+    { k: 'CPUs', v: String(os.cpus().length) },
+    { k: 'Memory', v: memGb + ' GB' },
+    { k: 'Uptime', v: uptime },
+    { k: 'Home', v: HOME },
+    { k: 'Node', v: process.version },
+  ];
+  if (process.env.SHELL || process.env.ComSpec) items.push({ k: 'Shell', v: process.env.SHELL || process.env.ComSpec });
+  const text = items.map((x) => x.k + ': ' + x.v).join('\n');
+  return { items, text };
+}
 function parseMcpList(text) {
   const servers = [];
   const lines = String(text || '').split(/\r?\n/);
@@ -1992,19 +2067,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/settings/overview' && req.method === 'GET') {
-      if (!overviewCache.data || Date.now() - overviewCache.at > 60 * 1000) {
-        const [st, info, who] = await Promise.all([runCmdcAsync(['status']), runCmdcAsync(['info']), runCmdcAsync(['whoami'])]);
-        overviewCache = { at: Date.now(), data: { status: st.out, info: info.out, whoami: who.out } };
-      }
-      return json(res, 200, overviewCache.data);
+      const st = await runCmdcCached('status', ['status']);
+      const account = parseStatusText(st.out);
+      const sys = localSystemInfo();
+      return json(res, 200, { status: st.out, info: sys.text, whoami: '', account, system: sys.items });
     }
     if (pathname === '/api/settings/mcp') {
       if (req.method === 'GET') {
-        const r = await runCmdcAsync(['mcp', 'list']);
+        const r = await runCmdcCached('mcp list', ['mcp', 'list']);
         const servers = parseMcpList(r.out);
         const withDetails = url.searchParams.get('details') === '1';
         if (withDetails && servers.length) {
-          const details = await Promise.all(servers.map((s) => runCmdcAsync(['mcp', 'get', s.name]).then((x) => parseMcpDetails(x.out)).catch(() => ({}))));
+          const details = await Promise.all(servers.map((s) => runCmdcCached('mcp get ' + s.name, ['mcp', 'get', s.name], 5 * 60 * 1000).then((x) => parseMcpDetails(x.out)).catch(() => ({}))));
           servers.forEach((s, i) => {
             const d = details[i] || {};
             if (d.url) s.url = d.url;
@@ -2044,12 +2118,13 @@ const server = http.createServer(async (req, res) => {
           if (b.scope && ['local', 'project', 'user'].includes(b.scope)) args.push('-s', b.scope);
         } else return json(res, 400, { error: 'unknown action' });
         const r = await runCmdcAsync(args);
+        if (r.ok) invalidateCliCache('mcp');
         return json(res, r.ok ? 200 : 400, { ok: r.ok, out: r.out, error: r.ok ? undefined : (r.out || 'error').slice(0, 1000) });
       }
     }
     if (pathname === '/api/settings/skills') {
       if (req.method === 'GET') {
-        const r = await runCmdcAsync(['skills', 'list']);
+        const r = await runCmdcCached('skills list', ['skills', 'list']);
         return json(res, 200, { text: r.out });
       }
       if (req.method === 'POST') {
@@ -2068,12 +2143,13 @@ const server = http.createServer(async (req, res) => {
           if (b.global) args.push('-g');
         } else return json(res, 400, { error: 'unknown action' });
         const r = await runCmdcAsync(args, 60000);
+        if (r.ok) invalidateCliCache('skills');
         return json(res, r.ok ? 200 : 400, { ok: r.ok, out: r.out, error: r.ok ? undefined : (r.out || 'error').slice(0, 1000) });
       }
     }
     if (pathname === '/api/settings/mods') {
       if (req.method === 'GET') {
-        const r = await runCmdcAsync(['mods', 'list']);
+        const r = await runCmdcCached('mods list', ['mods', 'list']);
         return json(res, 200, { text: r.out });
       }
       if (req.method === 'POST') {
@@ -2084,21 +2160,22 @@ const server = http.createServer(async (req, res) => {
         const args = ['mods', b.action, name];
         if (b.global) args.push('-g');
         const r = await runCmdcAsync(args, 60000);
+        if (r.ok) invalidateCliCache('mods');
         return json(res, r.ok ? 200 : 400, { ok: r.ok, out: r.out, error: r.ok ? undefined : (r.out || 'error').slice(0, 1000) });
       }
     }
     if (pathname === '/api/settings/providers' && req.method === 'GET') {
-      const r = await runCmdcAsync(['providers', '--json']);
+      const r = await runCmdcCached('providers --json', ['providers', '--json']);
       try { return json(res, 200, JSON.parse(r.out)); }
       catch { return json(res, 200, { providers: [], raw: r.out }); }
     }
     if (pathname === '/api/settings/taste' && req.method === 'GET') {
-      const r = await runCmdcAsync(['taste', 'list']);
+      const r = await runCmdcCached('taste list', ['taste', 'list']);
       return json(res, 200, { text: r.out });
     }
     if (pathname === '/api/settings/cloud') {
       if (req.method === 'GET') {
-        const r = await runCmdcAsync(['cloud', 'list']);
+        const r = await runCmdcCached('cloud list', ['cloud', 'list']);
         return json(res, 200, { text: r.out });
       }
       if (req.method === 'POST') {
@@ -2106,6 +2183,7 @@ const server = http.createServer(async (req, res) => {
         const sid = String(b.sessionId || '').trim();
         if (b.action !== 'stop' || !sid) return json(res, 400, { error: 'sessionId is required for stop' });
         const r = await runCmdcAsync(['cloud', 'stop', sid]);
+        if (r.ok) invalidateCliCache('cloud');
         return json(res, r.ok ? 200 : 400, { ok: r.ok, out: r.out, error: r.ok ? undefined : (r.out || 'error').slice(0, 1000) });
       }
     }
@@ -2518,6 +2596,7 @@ async function checkForUpdates() {
 }
 
 server.listen(PORT, HOST, () => {
+  if (WARM_SETTINGS) setTimeout(() => { warmSettingsCache().catch(() => {}); }, 1200);
   assignProjectsToChats();
   setInterval(() => { tickSchedules().catch(() => {}); }, 30 * 1000);
   setTimeout(() => { tickSchedules().catch(() => {}); }, 3000);

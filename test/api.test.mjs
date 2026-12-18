@@ -195,6 +195,45 @@ test('settings mcp list is parsed into servers with details', async () => {
   assert.equal(rm.json.ok, true);
 });
 
+test('settings overview is structured from status and local system info', async () => {
+  const r = await api(server, '/api/settings/overview');
+  assert.equal(r.res.status, 200);
+  assert.deepEqual(r.json.account, { authenticated: true, username: 'stubuser', provider: 'Stub', plan: 'TEST' });
+  assert.ok(Array.isArray(r.json.system));
+  assert.ok(r.json.system.some((x) => x.k === 'Node' && x.v === process.version));
+  assert.ok(r.json.system.some((x) => x.k === 'Platform' && x.v.includes(process.arch)));
+  assert.ok(r.json.info.includes('Node: ' + process.version));
+  assert.equal(r.json.whoami, '');
+});
+
+test('settings cli queries are cached and invalidated', async () => {
+  const logFile = path.join(os.tmpdir(), 'cmdc-web-cli-' + process.pid + '-' + Date.now() + '.log');
+  const s = await startServer({ env: { STUB_CLI_LOG: logFile } });
+  const count = (re) => { try { return fs.readFileSync(logFile, 'utf8').split('\n').filter((l) => re.test(l)).length; } catch { return 0; } };
+  try {
+    const a = await api(s, '/api/settings/skills');
+    assert.equal(a.res.status, 200);
+    await api(s, '/api/settings/skills');
+    assert.equal(count(/\bskills list\b/), 1, 'second call should hit the cache');
+    const rm = await api(s, '/api/settings/skills', { method: 'POST', body: JSON.stringify({ action: 'remove', name: 'nope', global: true }) });
+    assert.equal(rm.res.status, 200);
+    await api(s, '/api/settings/skills');
+    assert.equal(count(/\bskills list\b/), 2, 'mutation should invalidate the cache');
+    await api(s, '/api/settings/overview');
+    await api(s, '/api/settings/overview');
+    assert.equal(count(/\bstatus\b/), 1, 'overview status should be cached');
+    await api(s, '/api/settings/mcp?details=1');
+    await api(s, '/api/settings/mcp?details=1');
+    assert.equal(count(/\bmcp list\b/), 1, 'mcp list should be cached');
+    assert.equal(count(/\bmcp get alpha\b/), 1, 'mcp get details should be cached');
+    const ov = await api(s, '/api/settings/overview');
+    assert.equal(ov.json.account.username, 'stubuser');
+  } finally {
+    await s.stop();
+    try { fs.rmSync(logFile, { force: true }); } catch {}
+  }
+});
+
 test('http: security headers, gzip compression, etag and version endpoint', async () => {
   const rawGet = (urlPath, headers = {}) => new Promise((resolve, reject) => {
     const u = new URL(server.url + urlPath);

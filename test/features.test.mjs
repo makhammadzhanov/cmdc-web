@@ -335,10 +335,11 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
 
     await evaluate(`document.querySelector('#settingsBtn').click()`);
     await delay(900);
-    const setUi = await evaluate(`({ tabs: document.querySelectorAll('#setTabs button').length, cards: document.querySelectorAll('#setBody .set-card').length, copy: document.querySelectorAll('#setBody [data-set-copy]').length })`);
+    const setUi = await evaluate(`({ tabs: document.querySelectorAll('#setTabs button').length, cards: document.querySelectorAll('#setBody .set-card').length, copy: document.querySelectorAll('#setBody [data-set-copy]').length, kv: document.querySelectorAll('#setBody .set-kv').length })`);
     assert.equal(setUi.tabs, 8);
-    assert.equal(setUi.cards, 3);
-    assert.ok(setUi.copy >= 3);
+    assert.equal(setUi.cards, 2);
+    assert.ok(setUi.copy >= 2);
+    assert.ok(setUi.kv >= 8);
     await evaluate(`document.querySelector('#setTabs [data-tab="mcp"]').click()`);
     await delay(900);
     const setMcp = await evaluate(`({ cards: document.querySelectorAll('#setBody .set-card').length, form: !!document.querySelector('#mfAdd'), rows: document.querySelectorAll('#setBody .mcp-row').length, del: document.querySelectorAll('#setBody [data-mcp-del]').length, stateOff: document.querySelectorAll('#setBody .mcp-state.off').length, detail: document.querySelector('#setBody .mcp-detail')?.textContent || '', raw: !!document.querySelector('#setBody details.set-raw'), stored: localStorage.getItem('cmdc_settings_tab') })`);

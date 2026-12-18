@@ -68,6 +68,7 @@ export async function startServer(opts = {}) {
       CMDC_ENTRY: stub,
       CMDC_ACP_IDLE_MS: '60000',
       CMDC_WEB_NO_UPDATE_CHECK: '1',
+      CMDC_WEB_NO_WARM: '1',
       ...(opts.env || {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],

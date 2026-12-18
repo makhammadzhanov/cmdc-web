@@ -985,3 +985,9 @@ mark.find-hit.current { background: var(--accent); color: var(--accent-contrast)
 .set-raw summary:hover { color: var(--txt); }
 .mcp-detail:empty { display: none; }
 
+
+/* settings key-value grid */
+.set-kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 10px; }
+.set-kv { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset-bg); min-width: 0; }
+.set-kv span { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
+.set-kv b { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

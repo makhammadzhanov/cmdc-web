@@ -4,6 +4,13 @@ import fs from 'node:fs';
 if (process.env.STUB_ACP_PID_FILE) {
   try { fs.appendFileSync(process.env.STUB_ACP_PID_FILE, process.pid + '\n'); } catch {}
 }
+if (process.env.STUB_CLI_LOG && !process.argv.includes('acp')) {
+  try { fs.appendFileSync(process.env.STUB_CLI_LOG, process.argv.slice(2).join(' ') + '\n'); } catch {}
+}
+if (process.argv.includes('status')) {
+  console.log('- Checking authentication status...\n√ Authentication verified\n√ Authenticated as stubuser\n  Provider: Stub\n  Plan: TEST');
+  process.exit(0);
+}
 if (process.argv.includes('--list-models')) {
   console.log('Available models  ·  1 models');
   console.log('');
