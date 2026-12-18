@@ -504,10 +504,20 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 #composerWrap { border-top: 1px solid var(--line); background: var(--bg-2); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .composer-shell { max-width: 900px; margin: 0 auto; position: relative; }
 .q-row { display: flex; flex-direction: column; gap: 4px; max-width: 900px; margin: 0 auto 6px; }
-.qchip { display: flex; align-items: center; gap: 6px; background: var(--accent-soft); border: 1px solid var(--accent-soft); border-radius: var(--radius-sm); padding: 4px 8px; font-size: 12px; color: var(--text-secondary); }
-.qchip .qt { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qchip button { background: transparent; border: 0; color: var(--muted); padding: 0 2px; }
-.qchip button:hover { color: var(--danger); }
+.q-row:empty { display: none; }
+.q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 2px; }
+.q-title { font-size: 11.5px; font-weight: 600; color: var(--accent); letter-spacing: .2px; }
+.q-hint { font-size: 10.5px; color: var(--dim); text-align: right; }
+.q-list { display: flex; flex-direction: column; gap: 2px; }
+.qitem { display: flex; align-items: center; gap: 6px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 4px 4px 8px; font-size: 12px; color: var(--text-secondary); }
+.qptr { color: var(--accent); flex: 0 0 auto; }
+.qitem .qt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qacts { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.qacts button { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 5px; width: 22px; height: 22px; display: grid; place-items: center; font-size: 11px; cursor: pointer; }
+.qacts button:hover { color: var(--txt); background: var(--bg-3); border-color: var(--line); }
+.qacts button[data-qdel]:hover { color: var(--danger); }
+.qact-send:hover { color: var(--accent) !important; }
+#stopBtn.hidden { display: none; }
 
 .composer {
   background: var(--bg-3); border: 1px solid var(--line-2); border-radius: var(--radius-lg);

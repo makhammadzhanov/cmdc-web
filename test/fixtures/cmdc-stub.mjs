@@ -100,7 +100,11 @@ process.stdin.on('data', (chunk) => {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'A model switch is settling for this session; try again in a moment' } }) + '\n');
       } else send(msg.id, { configOptions: [] });
     }
-    else if (m === 'session/prompt') send(msg.id, { stopReason: 'end_turn' });
+    else if (m === 'session/prompt') {
+      const d = Number(process.env.STUB_PROMPT_DELAY_MS || 0);
+      if (d > 0) setTimeout(() => send(msg.id, { stopReason: 'end_turn' }), d);
+      else send(msg.id, { stopReason: 'end_turn' });
+    }
     else if (m === 'session/cancel') send(msg.id, {});
     else if (m === 'session/list') send(msg.id, { sessions: [] });
     else send(msg.id, {});

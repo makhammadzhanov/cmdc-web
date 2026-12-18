@@ -44,7 +44,7 @@ See [CHANGELOG.md](https://github.com/makhammadzhanov/cmdc-web/blob/main/CHANGEL
 - Slash commands (`/compact`, skills, project commands) with autocomplete and hints
 - `@` file mentions with project autocomplete; image and text-file attachments (button, paste, drag & drop)
 - Images are stored in the chat: thumbnails + full-size lightbox on click; lightbox supports zoom, download and open in new tab
-- Message queue: keep typing while the agent works — messages are sent on the next turn
+- Message queue like the TUI: while the agent works, Enter or the send button queues the message; the queue appears above the composer with edit (✎), send now (⚡, stops the current reply) and remove (✕) actions; Shift+↑ recalls queued messages into the input; Esc or the stop button cancels the current turn (queued messages are sent next)
 - Copy any message as Markdown; export a chat as Markdown or JSON
 - Message menu (⋯): copy plain text, regenerate the last answer, repeat in a new chat, edit and send, fork the chat from a message
 - Reply to a message: inserts a Markdown quote with the author into the composer

@@ -1479,7 +1479,7 @@ function startPoll() {
       total = j.total;
       const was = running;
       running = j.running;
-      if (was !== running) { updateComposer(); loadChats().catch(() => {}); }
+      if (was !== running) { updateComposer(); loadChats().catch(() => {}); if (!running) drainQueue(); }
       if (j.records.length || was !== running) scheduleRender();
       if (!running) stopPoll();
     } catch {}
@@ -1518,12 +1518,23 @@ function updateHeader() {
 
 function updateComposer() {
   const btn = $('#sendBtn');
-  if (running) { btn.textContent = '■'; btn.title = t('stop'); btn.classList.add('stop'); }
-  else { btn.textContent = '➤'; btn.title = t('send'); btn.classList.remove('stop'); }
-  btn.disabled = !currentChatId ? !running : false;
+  const stopBtn = $('#stopBtn');
+  const busy = running || streaming;
+  if (btn) {
+    btn.textContent = '➤';
+    btn.title = t('send');
+    btn.classList.remove('stop');
+    btn.disabled = !currentChatId;
+  }
+  if (stopBtn) {
+    stopBtn.classList.toggle('hidden', !busy);
+    stopBtn.disabled = !currentChatId;
+    stopBtn.title = t('stop');
+  }
   $('#input').disabled = !currentChatId;
   $('#attachBtn').disabled = !currentChatId;
   $('#input').placeholder = currentChatId ? t('describeATaskForTheAgent') : t('pickOrCreateAChatFirst');
+  renderQueue();
 }
 
 // ---------- send ----------
@@ -1551,18 +1562,93 @@ async function send() {
 const queues = (() => { try { return JSON.parse(localStorage.getItem('cmdc_queues') || '{}') || {}; } catch { return {}; } })();
 function saveQueues() { try { localStorage.setItem('cmdc_queues', JSON.stringify(queues)); } catch {} }
 function currentQueue() { if (!currentChatId) return []; if (!Array.isArray(queues[currentChatId])) queues[currentChatId] = []; return queues[currentChatId]; }
+function queueItemLabel(item) {
+  const text = String((item && item.text) || '').trim();
+  if (text) return text;
+  const atts = (item && item.atts) || [];
+  return atts.map((a) => '[' + (a.kind || 'file') + '] ' + (a.name || '')).join(' ') || t('attachment');
+}
 function renderQueue() {
   const el = $('#queueRow');
   if (!el) return;
   const q = currentChatId ? currentQueue() : [];
-  el.innerHTML = q.map((item, i) => '<div class="qchip"><span>⏳</span><span class="qt">' + esc((item.text || '').slice(0, 140) || t('attachment')) + '</span><button data-qdel="' + i + '" title="' + t('remove') + '">✕</button></div>').join('');
+  if (!q.length) { el.innerHTML = ''; return; }
+  el.innerHTML =
+    '<div class="q-head"><span class="q-title">' + esc(t('queuedMessages', { n: q.length })) + '</span>' +
+    '<span class="q-hint">' + esc(t('queueHint')) + '</span></div>' +
+    '<div class="q-list">' + q.map((item, i) =>
+      '<div class="qitem" data-qi="' + i + '">' +
+        '<span class="qptr" aria-hidden="true">›</span>' +
+        '<span class="qt">' + esc(queueItemLabel(item)) + '</span>' +
+        '<span class="qacts">' +
+          '<button type="button" data-qedit="' + i + '" title="' + esc(t('editQueued')) + '" aria-label="' + esc(t('editQueued')) + '">✎</button>' +
+          '<button type="button" class="qact-send" data-qnow="' + i + '" title="' + esc(t('sendQueuedNow')) + '" aria-label="' + esc(t('sendQueuedNow')) + '">⚡</button>' +
+          '<button type="button" data-qdel="' + i + '" title="' + esc(t('remove')) + '" aria-label="' + esc(t('remove')) + '">✕</button>' +
+        '</span>' +
+      '</div>').join('') +
+    '</div>';
+}
+function insertIntoInput(text, atts) {
+  const input = $('#input');
+  if (text) {
+    const cur = input.value;
+    input.value = cur.trim() ? text + '\n\n' + cur : text;
+    autoGrow();
+    try { localStorage.setItem('cmdc_draft_' + currentChatId, input.value); } catch {}
+  }
+  if (Array.isArray(atts) && atts.length) {
+    pendingAttachments = [...atts, ...pendingAttachments];
+    renderAttachments();
+  }
+  input.focus();
+}
+function recallQueued(index, all) {
+  if (!currentChatId) return;
+  const q = currentQueue();
+  if (!q.length) return;
+  const items = all === true ? q.splice(0, q.length) : q.splice(index, 1);
+  if (!items.length) return;
+  saveQueues(); renderQueue();
+  insertIntoInput(items.map((it) => String(it.text || '').trim()).filter(Boolean).join('\n\n'), items.flatMap((it) => it.atts || []));
+}
+let aborting = false;
+function stopActiveTurn() {
+  if (!currentChatId || aborting) return;
+  aborting = true;
+  api(hp('/chats/' + currentChatId + '/stop'), { method: 'POST' })
+    .then(() => toast(t('stopping')))
+    .catch(() => {})
+    .finally(() => { aborting = false; });
+}
+function drainQueue() {
+  if (!currentChatId || running || streaming) return;
+  const q = currentQueue();
+  if (!q.length) return;
+  const next = q.shift();
+  saveQueues(); renderQueue();
+  const host = currentHost, chatId = currentChatId;
+  setTimeout(() => { if (currentHost === host && currentChatId === chatId && !running && !streaming) deliver(next); }, 60);
+}
+function sendQueuedNow(index) {
+  if (!currentChatId) return;
+  const q = currentQueue();
+  if (!q.length) return;
+  const i = Math.max(0, Math.min(q.length - 1, index));
+  const [item] = q.splice(i, 1);
+  q.unshift(item);
+  saveQueues(); renderQueue();
+  if (running || streaming) stopActiveTurn();
+  else drainQueue();
 }
 $('#queueRow').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-qdel]');
-  if (!b || !currentChatId) return;
-  currentQueue().splice(+b.dataset.qdel, 1); saveQueues(); renderQueue();
+  if (!currentChatId) return;
+  const edit = e.target.closest('[data-qedit]');
+  if (edit) { recallQueued(+edit.dataset.qedit); return; }
+  const now = e.target.closest('[data-qnow]');
+  if (now) { sendQueuedNow(+now.dataset.qnow); return; }
+  const del = e.target.closest('[data-qdel]');
+  if (del) { currentQueue().splice(+del.dataset.qdel, 1); saveQueues(); renderQueue(); }
 });
-let skipAutoQueue = false;
 
 async function deliver(item) {
   if (!currentChatId) return;
@@ -1640,30 +1726,14 @@ async function deliver(item) {
     renderSidebar();
     if (document.hidden) notify('cmdc · ' + (meta ? meta.name : t('chat')), t('replyIsReady'));
     if (running) startPoll();
-    else if (!skipAutoQueue) {
-      const q = currentQueue();
-      if (q.length) {
-        const next = q.shift();
-        saveQueues(); renderQueue();
-        setTimeout(() => { if (currentHost === host && currentChatId === chatId && !running && !streaming) deliver(next); }, 60);
-      }
-    }
-    skipAutoQueue = false;
+    else if (!streamErr) drainQueue();
   }
   loadChats().catch(() => {});
 }
 
-let aborting = false;
-$('#sendBtn').onclick = async () => {
-  if (running) {
-    if (aborting) return;
-    aborting = true;
-    try { await api(hp('/chats/' + currentChatId + '/stop'), { method: 'POST' }); skipAutoQueue = true; toast(t('stopping')); } catch {}
-    aborting = false;
-    return;
-  }
-  send();
-};
+$('#sendBtn').onclick = () => { send(); };
+const stopBtnEl = $('#stopBtn');
+if (stopBtnEl) stopBtnEl.onclick = () => stopActiveTurn();
 
 const inputEl = $('#input');
 function autoGrow() {
@@ -1683,6 +1753,16 @@ inputEl.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); popupIndex = (popupIndex + 1) % Math.max(1, popupItems.length); renderPopup(); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); popupIndex = (popupIndex - 1 + Math.max(1, popupItems.length)) % Math.max(1, popupItems.length); renderPopup(); return; }
     if ((e.key === 'Enter' || e.key === 'Tab') && popupItems.length) { e.preventDefault(); pickPopup(popupIndex); return; }
+  }
+  if (e.key === 'ArrowUp' && e.shiftKey && !e.isComposing && currentChatId && currentQueue().length) {
+    e.preventDefault();
+    recallQueued(0, true);
+    return;
+  }
+  if (e.key === 'Escape' && (running || streaming)) {
+    e.preventDefault();
+    stopActiveTurn();
+    return;
   }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 });

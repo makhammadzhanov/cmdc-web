@@ -269,9 +269,9 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     await delay(400);
 
     await evaluate(`document.querySelector('#gitBtn').click()`);
-    await delay(900);
+    await delay(1400);
     await evaluate(`document.querySelector('#gitFiles .git-file')?.click()`);
-    await delay(900);
+    await delay(1400);
     const gitUi1 = await evaluate(`({ files: document.querySelectorAll('#gitFiles .git-file').length, add: document.querySelectorAll('#gitDiff .gdl.a').length, del: document.querySelectorAll('#gitDiff .gdl.d').length })`);
     assert.equal(gitUi1.files, 1);
     assert.equal(gitUi1.add, 2);
@@ -378,6 +378,64 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     const apiStatus = await evaluate(`fetch('/api/chats').then((r) => r.status)`);
     assert.equal(apiStatus, 401);
     assert.deepEqual(errors, [], 'browser console should be clean');
+  } finally {
+    try { ws && ws.close(); } catch {}
+    try { proc && proc.kill(); } catch {}
+    await delay(300);
+    await server.stop();
+  }
+});
+
+test('UI queue: messages queue while running, edit and send now', { skip: !chromePath && 'Chrome/Chromium not found' }, async () => {
+  const server = await startServer({ env: { STUB_PROMPT_DELAY_MS: '1800' } });
+  const profile = path.join(server.base, 'chrome-queue-profile');
+  let proc, ws;
+  try {
+    const projectDir = path.join(server.base, 'queue-project');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const pj = await api(server, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Queue Project' }) });
+    const chat = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Queue Chat', model: 'acme/stub-model' }) })).json.chat;
+    const launched = await launchChromeWithCdp(chromePath, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], profile);
+    proc = launched.proc;
+    ws = new WebSocket(launched.wsUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    let id = 0; const pending = new Map();
+    ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result); } };
+    const send = (method, params = {}) => new Promise((resolve, reject) => { const i = ++id; pending.set(i, { resolve, reject }); ws.send(JSON.stringify({ id: i, method, params })); });
+    const evaluate = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result?.value; };
+    await send('Runtime.enable'); await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('cmdc_web_token', ${JSON.stringify(server.token)});localStorage.setItem('cmdc_lang','en');}catch{}` });
+    await send('Page.navigate', { url: server.url + '/' });
+    await delay(3200);
+    await evaluate(`document.querySelector('#chatList .chat-item[data-id="${chat.id}"]').click()`);
+    await delay(1200);
+    const typeAndSend = (text) => evaluate(`(() => { const i = document.querySelector('#input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#sendBtn').click(); })()`);
+    await typeAndSend('first message');
+    await delay(350);
+    const busy = await evaluate(`({ stopVisible: !document.querySelector('#stopBtn').classList.contains('hidden'), sendDisabled: document.querySelector('#sendBtn').disabled, sendStop: document.querySelector('#sendBtn').classList.contains('stop') })`);
+    assert.equal(busy.stopVisible, true, 'stop button should be visible while the agent works');
+    assert.equal(busy.sendDisabled, false);
+    assert.equal(busy.sendStop, false, 'send button should stay a send button');
+    await typeAndSend('queued second');
+    await delay(250);
+    await evaluate(`(() => { const i = document.querySelector('#input'); i.value = 'queued third'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await delay(250);
+    let q = await evaluate(`({ n: document.querySelectorAll('#queueRow .qitem').length, title: document.querySelector('#queueRow .q-title')?.textContent || '', texts: [...document.querySelectorAll('#queueRow .qitem .qt')].map((x) => x.textContent) })`);
+    assert.equal(q.n, 2);
+    assert.match(q.title, /Queued \(2\)/);
+    assert.deepEqual(q.texts, ['queued second', 'queued third']);
+    await evaluate(`document.querySelector('#queueRow [data-qedit="0"]').click()`);
+    await delay(200);
+    q = await evaluate(`({ n: document.querySelectorAll('#queueRow .qitem').length, input: document.querySelector('#input').value })`);
+    assert.equal(q.n, 1);
+    assert.equal(q.input, 'queued second');
+    await evaluate(`(() => { const i = document.querySelector('#input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await evaluate(`document.querySelector('#queueRow [data-qnow="0"]').click()`);
+    await delay(4500);
+    const done = await evaluate(`({ queued: document.querySelectorAll('#queueRow .qitem').length, users: [...document.querySelectorAll('#messages .msg.user .bubble')].map((x) => x.textContent.trim()), stopHidden: document.querySelector('#stopBtn').classList.contains('hidden') })`);
+    assert.equal(done.queued, 0);
+    assert.deepEqual(done.users, ['first message', 'queued third']);
+    assert.equal(done.stopHidden, true);
   } finally {
     try { ws && ws.close(); } catch {}
     try { proc && proc.kill(); } catch {}
