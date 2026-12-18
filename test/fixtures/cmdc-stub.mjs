@@ -12,6 +12,21 @@ if (process.argv.includes('--list-models')) {
   console.log('acme/stub-model   Stub model for tests');
   process.exit(0);
 }
+const mcpIdx = process.argv.indexOf('mcp');
+if (mcpIdx >= 0) {
+  const sub = process.argv[mcpIdx + 1] || '';
+  const name = process.argv[mcpIdx + 2] || '';
+  if (sub === 'list') {
+    console.log('\nMCP Servers\n\n  NAME   TYPE   SCOPE    AUTH  STATUS\n  alpha  http   user     ×     enabled\n  beta   stdio  local    -     disabled\n\nTotal: 2 servers\n');
+    process.exit(0);
+  }
+  if (sub === 'get') {
+    if (name === 'beta') console.log('\nMCP Server: beta\n\n  Scope:     local\n  Transport: stdio\n  Status:    disabled\n  Command:   npx -y beta-mcp\n');
+    else console.log('\nMCP Server: ' + name + '\n\n  Scope:     user\n  Transport: http\n  Status:    enabled\n  URL:       https://mcp.example.com/mcp\n');
+    process.exit(0);
+  }
+  if (sub === 'remove' || sub === 'add') { console.log('ok'); process.exit(0); }
+}
 
 let buf = '';
 let modelSettlingLeft = Number(process.env.STUB_MODEL_SETTLING || 0);

@@ -341,10 +341,14 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     assert.ok(setUi.copy >= 3);
     await evaluate(`document.querySelector('#setTabs [data-tab="mcp"]').click()`);
     await delay(900);
-    const setMcp = await evaluate(`({ cards: document.querySelectorAll('#setBody .set-card').length, form: !!document.querySelector('#mfAdd'), danger: document.querySelectorAll('#setBody .set-card.danger').length, stored: localStorage.getItem('cmdc_settings_tab') })`);
-    assert.equal(setMcp.cards, 3);
+    const setMcp = await evaluate(`({ cards: document.querySelectorAll('#setBody .set-card').length, form: !!document.querySelector('#mfAdd'), rows: document.querySelectorAll('#setBody .mcp-row').length, del: document.querySelectorAll('#setBody [data-mcp-del]').length, stateOff: document.querySelectorAll('#setBody .mcp-state.off').length, detail: document.querySelector('#setBody .mcp-detail')?.textContent || '', raw: !!document.querySelector('#setBody details.set-raw'), stored: localStorage.getItem('cmdc_settings_tab') })`);
+    assert.equal(setMcp.cards, 2);
     assert.ok(setMcp.form);
-    assert.equal(setMcp.danger, 1);
+    assert.equal(setMcp.rows, 2);
+    assert.equal(setMcp.del, 2);
+    assert.equal(setMcp.stateOff, 1);
+    assert.ok(setMcp.detail.includes('https://mcp.example.com/mcp'));
+    assert.ok(setMcp.raw);
     assert.equal(setMcp.stored, 'mcp');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

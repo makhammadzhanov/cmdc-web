@@ -967,3 +967,21 @@ mark.find-hit.current { background: var(--accent); color: var(--accent-contrast)
   .set-content { padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
   .set-form-grid { grid-template-columns: 1fr; }
 }
+
+/* MCP server list */
+.mcp-list { display: flex; flex-direction: column; gap: 6px; }
+.mcp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset-bg); }
+.mcp-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mcp-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+.mcp-title { font-weight: 600; font-family: var(--font-mono); }
+.mcp-tag { font-size: 10.5px; font-family: var(--font-mono); color: var(--muted); background: var(--bg-3); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+.mcp-state { font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.mcp-state.ok { color: var(--success); background: var(--success-soft); }
+.mcp-state.off { color: var(--muted); background: var(--bg-3); }
+.mcp-detail { font-size: 11px; font-family: var(--font-mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(560px, 62vw); }
+.mcp-del { flex: 0 0 auto; padding: 4px 10px; font-size: 11.5px; }
+.set-raw { margin-top: 8px; }
+.set-raw summary { cursor: pointer; color: var(--dim); font-size: 11px; padding: 2px 0 6px; user-select: none; }
+.set-raw summary:hover { color: var(--txt); }
+.mcp-detail:empty { display: none; }
+

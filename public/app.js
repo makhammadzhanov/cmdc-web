@@ -2553,7 +2553,19 @@ $('#setBody').addEventListener('click', async (e) => {
     }
     return;
   }
-  if (e.target.closest('[data-set-retry]')) loadSettingsTab(settingsTab);
+  if (e.target.closest('[data-set-retry]')) { loadSettingsTab(settingsTab); return; }
+  const mdel = e.target.closest('[data-mcp-del]');
+  if (mdel) {
+    const name = mdel.dataset.mcpDel || '';
+    const scope = mdel.dataset.mcpScope || '';
+    if (!name || !confirm(t('mcpRemoveConfirm', { name }))) return;
+    mdel.disabled = true;
+    try {
+      await settingsPost('/settings/mcp', { action: 'remove', name, scope });
+      loadSettingsTab('mcp');
+    } catch { mdel.disabled = false; }
+    return;
+  }
 });
 
 async function settingsPost(path, body) {
@@ -2598,6 +2610,25 @@ async function loadSettingsTab(tab) {
       );
     } else if (tab === 'mcp') {
       const d = await hapi('/settings/mcp');
+      const servers = Array.isArray(d.servers) ? d.servers : [];
+      const rowHtml = (s) => {
+        const detail = s.url || [s.command, s.args].filter(Boolean).join(' ') || '';
+        const on = !/disabled|off|error/i.test(s.status || '');
+        return '<div class="mcp-row">' +
+          '<div class="mcp-main">' +
+            '<div class="mcp-name"><span class="mcp-title">' + esc(s.name) + '</span>' +
+              (s.transport ? '<span class="mcp-tag">' + esc(s.transport) + '</span>' : '') +
+              (s.scope ? '<span class="mcp-tag">' + esc(s.scope) + '</span>' : '') +
+              (s.status ? '<span class="mcp-state' + (on ? ' ok' : ' off') + '">' + esc(s.status) + '</span>' : '') +
+            '</div>' +
+            (detail ? '<div class="mcp-detail" data-mcp-detail="' + esc(s.name) + '">' + esc(detail) + '</div>' : '<div class="mcp-detail" data-mcp-detail="' + esc(s.name) + '"></div>') +
+          '</div>' +
+          '<button type="button" class="ibtn danger mcp-del" data-mcp-del="' + esc(s.name) + '" data-mcp-scope="' + esc(s.scope || '') + '">' + t('delete') + '</button>' +
+        '</div>';
+      };
+      const serversHtml = servers.length ? '<div class="mcp-list">' + servers.map(rowHtml).join('') + '</div>'
+        : '<div class="set-empty">' + esc(t('mcpNoServers')) + '</div>';
+      const rawHtml = String(d.text || '').trim() ? '<details class="set-raw"><summary>' + esc(t('mcpRawOutput')) + '</summary>' + setOut(d.text || '', 'cmdc mcp list') + '</details>' : '';
       const addForm = '<div class="set-form"><div class="set-form-grid">' +
         '<div class="field span2"><label>' + t('name2') + '</label><input id="mfName"></div>' +
         '<div class="field"><label>' + t('transport') + '</label><select id="mfTransport"><option value="http">http</option><option value="stdio">stdio</option></select></div>' +
@@ -2607,11 +2638,9 @@ async function loadSettingsTab(tab) {
         '<div class="field span2"><label>' + t('envKEYValueOnePerLine') + '</label><textarea id="mfEnv" rows="2"></textarea></div>' +
         '<div class="field span2"><label>' + t('headersNameValueOnePerLine') + '</label><textarea id="mfHeaders" rows="2"></textarea></div>' +
         '</div><div class="modal-actions" style="margin-top:12px"><button class="btn primary" id="mfAdd">' + t('add') + '</button></div></div>';
-      const delForm = '<div class="set-form"><div class="row"><div class="field"><input id="mfDelName" placeholder="' + t('serverName') + '"></div><button class="btn" id="mfDel" style="flex:0 0 auto;align-self:flex-end;margin-bottom:12px">' + t('delete') + '</button></div></div>';
       body.innerHTML = setPane(
-        setCard(t('configuredServers'), setOut(d.text || '', 'cmdc mcp list'), { icon: '🔌' }) +
-        setCard(t('addMCPServer'), addForm, { icon: '＋' }) +
-        setCard(t('removeMCPServer'), delForm, { icon: '🗑', danger: true })
+        setCard(t('configuredServers'), serversHtml + rawHtml, { icon: '🔌' }) +
+        setCard(t('addMCPServer'), addForm, { icon: '＋' })
       );
       $('#mfTransport').onchange = (e) => { $('#mfStdWrap').style.display = e.target.value === 'stdio' ? '' : 'none'; };
       $('#mfAdd').onclick = async () => {
@@ -2620,9 +2649,17 @@ async function loadSettingsTab(tab) {
           loadSettingsTab('mcp');
         } catch {}
       };
-      $('#mfDel').onclick = async () => {
-        try { await settingsPost('/settings/mcp', { action: 'remove', name: $('#mfDelName').value }); loadSettingsTab('mcp'); } catch {}
-      };
+      if (servers.length) {
+        hapi('/settings/mcp?details=1').then((dd) => {
+          if (settingsTab !== 'mcp') return;
+          for (const x of dd.servers || []) {
+            const el = document.querySelector('#setBody [data-mcp-detail="' + CSS.escape(x.name) + '"]');
+            if (!el) continue;
+            const detail = x.url || [x.command, x.args].filter(Boolean).join(' ') || '';
+            if (detail) el.textContent = detail;
+          }
+        }).catch(() => {});
+      }
     } else if (tab === 'skills') {
       const d = await hapi('/settings/skills');
       const installForm = '<div class="set-form">' +

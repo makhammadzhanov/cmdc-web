@@ -178,6 +178,23 @@ test('fork and regenerate rewrite chat events and transcripts', async () => {
   }
 });
 
+test('settings mcp list is parsed into servers with details', async () => {
+  const listOnly = await api(server, '/api/settings/mcp');
+  assert.equal(listOnly.res.status, 200);
+  assert.equal(listOnly.json.servers.length, 2);
+  assert.equal(listOnly.json.servers[0].name, 'alpha');
+  assert.equal(listOnly.json.servers[0].url, undefined);
+  const r = await api(server, '/api/settings/mcp?details=1');
+  assert.equal(r.res.status, 200);
+  assert.equal(r.json.servers.length, 2);
+  const [a, b] = r.json.servers;
+  assert.deepEqual({ name: a.name, transport: a.transport, scope: a.scope, status: a.status, url: a.url }, { name: 'alpha', transport: 'http', scope: 'user', status: 'enabled', url: 'https://mcp.example.com/mcp' });
+  assert.deepEqual({ name: b.name, transport: b.transport, scope: b.scope, status: b.status, command: b.command }, { name: 'beta', transport: 'stdio', scope: 'local', status: 'disabled', command: 'npx -y beta-mcp' });
+  const rm = await api(server, '/api/settings/mcp', { method: 'POST', body: JSON.stringify({ action: 'remove', name: 'alpha', scope: 'user' }) });
+  assert.equal(rm.res.status, 200);
+  assert.equal(rm.json.ok, true);
+});
+
 test('http: security headers, gzip compression, etag and version endpoint', async () => {
   const rawGet = (urlPath, headers = {}) => new Promise((resolve, reject) => {
     const u = new URL(server.url + urlPath);

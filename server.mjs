@@ -1536,6 +1536,34 @@ function runCmdcAsync(args, timeoutMs = 25000, cwdOverride) {
   });
 }
 let overviewCache = { at: 0, data: null };
+function parseMcpList(text) {
+  const servers = [];
+  const lines = String(text || '').split(/\r?\n/);
+  let cols = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^Total:/i.test(line)) break;
+    if (!line) continue;
+    if (/^MCP Servers$/i.test(line)) continue;
+    if (!cols && /^NAME\b/i.test(line) && /\bTYPE\b/i.test(line)) { cols = line.split(/\s{2,}/); continue; }
+    if (!cols) continue;
+    const parts = line.split(/\s{2,}/);
+    if (parts.length < 2) continue;
+    const row = {};
+    cols.forEach((c, i) => { row[c.toLowerCase()] = (parts[i] || '').trim(); });
+    if (!row.name) continue;
+    servers.push({ name: row.name, transport: row.type || row.transport || '', scope: row.scope || '', auth: row.auth || '', status: row.status || '' });
+  }
+  return servers;
+}
+function parseMcpDetails(text) {
+  const out = {};
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const m = raw.match(/^\s*([A-Za-z][A-Za-z0-9 _-]*?)\s*:\s+(.+?)\s*$/);
+    if (m) out[m[1].trim().toLowerCase().replace(/\s+/g, '')] = m[2].trim();
+  }
+  return out;
+}
 
 // --- scheduled prompts ---
 const SCHEDULES_FILE = path.join(DATA_DIR, 'schedules.json');
@@ -1973,7 +2001,20 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/settings/mcp') {
       if (req.method === 'GET') {
         const r = await runCmdcAsync(['mcp', 'list']);
-        return json(res, 200, { text: r.out });
+        const servers = parseMcpList(r.out);
+        const withDetails = url.searchParams.get('details') === '1';
+        if (withDetails && servers.length) {
+          const details = await Promise.all(servers.map((s) => runCmdcAsync(['mcp', 'get', s.name]).then((x) => parseMcpDetails(x.out)).catch(() => ({}))));
+          servers.forEach((s, i) => {
+            const d = details[i] || {};
+            if (d.url) s.url = d.url;
+            if (d.command) s.command = d.command;
+            if (d.args) s.args = d.args;
+            if (d.transport && !s.transport) s.transport = d.transport;
+            if (d.status && !s.status) s.status = d.status;
+          });
+        }
+        return json(res, 200, { text: r.out, servers });
       }
       if (req.method === 'POST') {
         const b = await readBody(req);
