@@ -1,6 +1,6 @@
 {
   "name": "cmdc-web",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "description": "Web UI for Command Code (cmdc): ACP chat sessions, projects, multi-host, diff view, git, stats, settings, taste, schedules",
   "homepage": "https://github.com/makhammadzhanov/cmdc-web#readme",
   "bugs": {

@@ -5,6 +5,17 @@ All notable changes to `cmdc-web` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-18
+
+### Added
+- TUI-style message queue: while the agent is working, Enter or the send button queues the message.
+- Queue list above the composer with a header, hints and edit (✎), send now (⚡) and remove (✕) actions.
+- `Shift+↑` recalls queued messages back into the input; `Esc` stops the current turn (queued messages are sent next).
+
+### Changed
+- The send button stays a send button while running; a dedicated stop button appears next to it when busy.
+- Queued messages are drained after the current turn ends, including after stop or send now.
+
 ## [1.8.2] - 2026-12-18
 
 ### Fixed
@@ -146,6 +157,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Taste editor, server settings, session import, TUI → web transcript sync.
 - Multi-host hub, light/dark themes, responsive PWA, RU/EN interface.
 
+[1.9.0]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.7.0...v1.8.0
