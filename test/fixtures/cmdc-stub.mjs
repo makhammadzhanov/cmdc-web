@@ -34,6 +34,42 @@ if (mcpIdx >= 0) {
   }
   if (sub === 'remove' || sub === 'add') { console.log('ok'); process.exit(0); }
 }
+const skillsIdx = process.argv.indexOf('skills');
+if (skillsIdx >= 0) {
+  const sub = process.argv[skillsIdx + 1] || '';
+  if (sub === 'list') {
+    console.log('\nSkills 2 installed\n\nProject (1)\n  proj-skill · Project skill desc\n\nGlobal (1)\n  glob-skill · Global skill desc\n\nBundled (2)\n  alpha-skill · Alpha bundled desc\n  beta-skill · Beta bundled desc\n');
+    process.exit(0);
+  }
+  if (sub === 'remove' || sub === 'add') { console.log('ok'); process.exit(0); }
+}
+const modsIdx = process.argv.indexOf('mods');
+if (modsIdx >= 0) {
+  const sub = process.argv[modsIdx + 1] || '';
+  if (sub === 'list') {
+    console.log('\nMods (2)\n  todo-mod · user · v1.0.0 (disabled)\n  fmt-mod · project · local\n\nBuilt-in (1)\n  core · builtin · enabled\n');
+    process.exit(0);
+  }
+  if (['enable', 'disable', 'remove', 'add'].includes(sub)) { console.log('ok'); process.exit(0); }
+}
+const cloudIdx = process.argv.indexOf('cloud');
+if (cloudIdx >= 0) {
+  const sub = process.argv[cloudIdx + 1] || '';
+  if (sub === 'list') {
+    console.log('SESSION'.padEnd(38) + 'STATUS'.padEnd(12) + 'AGE'.padEnd(12) + 'REPO');
+    console.log('sess-1234'.padEnd(38) + 'running'.padEnd(12) + '2h'.padEnd(12) + 'owner/repo');
+    process.exit(0);
+  }
+  if (sub === 'stop') { console.log('ok'); process.exit(0); }
+}
+const tasteIdx = process.argv.indexOf('taste');
+if (tasteIdx >= 0) {
+  const sub = process.argv[tasteIdx + 1] || '';
+  if (sub === 'list') {
+    console.log('\n◆ Packages\n⎿ Local project packages\n\n  backend [public]    (3 learnings, updated 2h ago)\n  frontend            (1 learning)\n\nTotal: 2 packages, 4 learnings\n');
+    process.exit(0);
+  }
+}
 
 let buf = '';
 let modelSettlingLeft = Number(process.env.STUB_MODEL_SETTLING || 0);

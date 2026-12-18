@@ -1639,6 +1639,63 @@ function parseMcpDetails(text) {
   }
   return out;
 }
+function parseSkillsList(text) {
+  const out = { installed: [], bundled: [] };
+  const lines = String(text || '').split(/\r?\n/);
+  let section = null;
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t) continue;
+    const sh = t.match(/^(Project|Global|Bundled)\s+\((\d+)\)$/);
+    if (sh) { section = sh[1].toLowerCase(); continue; }
+    if (section !== 'project' && section !== 'global' && section !== 'bundled') continue;
+    const it = raw.match(/^\s{2,}(\S+)\s+·\s+(.*)$/);
+    if (!it) continue;
+    const item = { name: it[1], description: it[2].trim() };
+    if (section === 'bundled') out.bundled.push(item);
+    else out.installed.push({ ...item, scope: section });
+  }
+  return out;
+}
+function parseModsList(text) {
+  const mods = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const m = raw.match(/^\s{2,}(\S+)\s+·\s+(\S+)\s+·\s+(.*)$/);
+    if (!m) continue;
+    const detail = m[3].trim();
+    mods.push({ name: m[1], scope: m[2], detail, disabled: /\(disabled\)/.test(detail) });
+  }
+  return mods;
+}
+function parseCloudList(text) {
+  const out = [];
+  let header = null;
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim()) continue;
+    if (!header && /^SESSION\b/.test(line.trim()) && /\bSTATUS\b/.test(line)) {
+      const sIdx = line.indexOf('STATUS'), aIdx = line.indexOf('AGE'), rIdx = line.indexOf('REPO');
+      if (sIdx > 0 && aIdx > sIdx && rIdx > aIdx) header = { sIdx, aIdx, rIdx };
+      continue;
+    }
+    if (!header) continue;
+    const id = line.slice(0, header.sIdx).trim();
+    if (!id) continue;
+    out.push({ id, status: line.slice(header.sIdx, header.aIdx).trim(), age: line.slice(header.aIdx, header.rIdx).trim(), repo: line.slice(header.rIdx).trim() });
+  }
+  return out;
+}
+function parseTasteList(text) {
+  const packages = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, '');
+    if (!/^\s{2,}\S/.test(line)) continue;
+    const m = line.match(/^\s{2,}(\S+)(.*?)\s{2,}\((\d+) learnings?([^)]*)\)\s*$/i);
+    if (!m) continue;
+    packages.push({ name: m[1], isPublic: /\[public\]/.test(m[2] || ''), learnings: Number(m[3]), updated: (m[4] || '').replace(/^,\s*/, '').trim() });
+  }
+  return packages;
+}
 
 // --- scheduled prompts ---
 const SCHEDULES_FILE = path.join(DATA_DIR, 'schedules.json');
@@ -2125,7 +2182,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/settings/skills') {
       if (req.method === 'GET') {
         const r = await runCmdcCached('skills list', ['skills', 'list']);
-        return json(res, 200, { text: r.out });
+        return json(res, 200, { text: r.out, ...parseSkillsList(r.out) });
       }
       if (req.method === 'POST') {
         const b = await readBody(req);
@@ -2150,7 +2207,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/settings/mods') {
       if (req.method === 'GET') {
         const r = await runCmdcCached('mods list', ['mods', 'list']);
-        return json(res, 200, { text: r.out });
+        return json(res, 200, { text: r.out, mods: parseModsList(r.out) });
       }
       if (req.method === 'POST') {
         const b = await readBody(req);
@@ -2171,12 +2228,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/settings/taste' && req.method === 'GET') {
       const r = await runCmdcCached('taste list', ['taste', 'list']);
-      return json(res, 200, { text: r.out });
+      return json(res, 200, { text: r.out, packages: parseTasteList(r.out) });
     }
     if (pathname === '/api/settings/cloud') {
       if (req.method === 'GET') {
         const r = await runCmdcCached('cloud list', ['cloud', 'list']);
-        return json(res, 200, { text: r.out });
+        return json(res, 200, { text: r.out, sessions: parseCloudList(r.out) });
       }
       if (req.method === 'POST') {
         const b = await readBody(req);

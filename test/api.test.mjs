@@ -234,6 +234,21 @@ test('settings cli queries are cached and invalidated', async () => {
   }
 });
 
+test('settings skills, mods, cloud and taste are parsed', async () => {
+  const sk = await api(server, '/api/settings/skills');
+  assert.equal(sk.res.status, 200);
+  assert.deepEqual(sk.json.installed.map((x) => [x.name, x.scope, x.description]), [['proj-skill', 'project', 'Project skill desc'], ['glob-skill', 'global', 'Global skill desc']]);
+  assert.deepEqual(sk.json.bundled.map((x) => x.name), ['alpha-skill', 'beta-skill']);
+  const md = await api(server, '/api/settings/mods');
+  assert.deepEqual(md.json.mods.map((x) => [x.name, x.scope, x.disabled]), [['todo-mod', 'user', true], ['fmt-mod', 'project', false], ['core', 'builtin', false]]);
+  const cl = await api(server, '/api/settings/cloud');
+  assert.deepEqual(cl.json.sessions, [{ id: 'sess-1234', status: 'running', age: '2h', repo: 'owner/repo' }]);
+  const ts = await api(server, '/api/settings/taste');
+  assert.equal(ts.json.packages.length, 2);
+  assert.deepEqual(ts.json.packages[0], { name: 'backend', isPublic: true, learnings: 3, updated: 'updated 2h ago' });
+  assert.equal(ts.json.packages[1].learnings, 1);
+});
+
 test('http: security headers, gzip compression, etag and version endpoint', async () => {
   const rawGet = (urlPath, headers = {}) => new Promise((resolve, reject) => {
     const u = new URL(server.url + urlPath);

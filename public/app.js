@@ -2554,6 +2554,43 @@ $('#setBody').addEventListener('click', async (e) => {
     return;
   }
   if (e.target.closest('[data-set-retry]')) { loadSettingsTab(settingsTab); return; }
+  const sdel = e.target.closest('[data-skill-del]');
+  if (sdel) {
+    const name = sdel.dataset.skillDel || '';
+    const global = sdel.dataset.skillGlobal === '1';
+    if (!name || !confirm(t('skillRemoveConfirm', { name }))) return;
+    sdel.disabled = true;
+    try {
+      await settingsPost('/settings/skills', { action: 'remove', name, global });
+      loadSettingsTab('skills');
+    } catch { sdel.disabled = false; }
+    return;
+  }
+  const mact = e.target.closest('[data-mod-act]');
+  if (mact) {
+    const name = mact.dataset.modName || '';
+    const action = mact.dataset.modAct || '';
+    const global = mact.dataset.modGlobal === '1';
+    if (!name || !action) return;
+    if (action === 'remove' && !confirm(t('modRemoveConfirm', { name }))) return;
+    mact.disabled = true;
+    try {
+      await settingsPost('/settings/mods', { action, name, global });
+      loadSettingsTab('mods');
+    } catch { mact.disabled = false; }
+    return;
+  }
+  const cstop = e.target.closest('[data-cloud-stop]');
+  if (cstop) {
+    const sid = cstop.dataset.cloudStop || '';
+    if (!sid || !confirm(t('cloudStopConfirm', { id: sid }))) return;
+    cstop.disabled = true;
+    try {
+      await settingsPost('/settings/cloud', { action: 'stop', sessionId: sid });
+      loadSettingsTab('cloud');
+    } catch { cstop.disabled = false; }
+    return;
+  }
   const mdel = e.target.closest('[data-mcp-del]');
   if (mdel) {
     const name = mdel.dataset.mcpDel || '';
@@ -2673,31 +2710,52 @@ async function loadSettingsTab(tab) {
       }
     } else if (tab === 'skills') {
       const d = await hapi('/settings/skills');
+      const installed = Array.isArray(d.installed) ? d.installed : [];
+      const bundled = Array.isArray(d.bundled) ? d.bundled : [];
+      const installedHtml = installed.length ? '<div class="mcp-list">' + installed.map((s) =>
+        '<div class="mcp-row"><div class="mcp-main"><div class="mcp-name"><span class="mcp-title">' + esc(s.name) + '</span>' +
+        (s.scope ? '<span class="mcp-tag">' + esc(s.scope) + '</span>' : '') + '</div>' +
+        (s.description ? '<div class="mcp-detail wrap">' + esc(s.description) + '</div>' : '') + '</div>' +
+        '<button type="button" class="ibtn danger mcp-del" data-skill-del="' + esc(s.name) + '" data-skill-global="' + (s.scope === 'global' ? '1' : '') + '">' + t('delete') + '</button></div>').join('') + '</div>'
+        : '<div class="set-empty">' + esc(t('skillsNoInstalled')) + '</div>';
+      const bundledHtml = bundled.length ? '<div class="mcp-list">' + bundled.map((s) =>
+        '<div class="mcp-row"><div class="mcp-main"><div class="mcp-name"><span class="mcp-title">' + esc(s.name) + '</span><span class="mcp-tag">bundled</span></div>' +
+        (s.description ? '<div class="mcp-detail wrap">' + esc(s.description) + '</div>' : '') + '</div></div>').join('') + '</div>'
+        : '<div class="set-empty">' + esc(t('noData')) + '</div>';
+      const rawHtml = String(d.text || '').trim() ? '<details class="set-raw"><summary>' + esc(t('rawOutput')) + '</summary>' + setOut(d.text || '', 'cmdc skills list') + '</details>' : '';
       const installForm = '<div class="set-form">' +
         '<div class="field"><label>' + t('repository') + '</label><input id="skRepo" placeholder="' + t('ownerRepoOrOwnerRepoPath') + '"></div>' +
         '<label class="chk"><input type="checkbox" id="skGlobal" checked> ' + t('globalCommandcodeSkills') + '</label>' +
         '<div class="field"><label>' + t('specificSkillOptional') + '</label><input id="skName" placeholder="' + t('skillNameInTheRepo') + '"></div>' +
         '<div class="modal-actions" style="margin-top:4px"><button class="btn primary" id="skAdd">' + t('install') + '</button></div></div>';
-      const delForm = '<div class="set-form"><div class="row"><div class="field"><input id="skDelName" placeholder="' + t('skillName') + '"></div><label class="chk" style="margin:0 0 12px"><input type="checkbox" id="skDelGlobal"> ' + t('global') + '</label><button class="btn" id="skDel" style="flex:0 0 auto;align-self:flex-end;margin-bottom:12px">' + t('delete') + '</button></div></div>';
       body.innerHTML = setPane(
-        setCard(t('skills'), setOut(d.text || '', 'cmdc skills'), { icon: '🧩' }) +
-        setCard(t('installSkillFromGitHub'), installForm, { icon: '＋' }) +
-        setCard(t('deleteSkill'), delForm, { icon: '🗑', danger: true })
+        setCard(t('skills'), installedHtml + rawHtml, { icon: '🧩' }) +
+        setCard(t('bundledSkills'), bundledHtml, { icon: '▤' }) +
+        setCard(t('installSkillFromGitHub'), installForm, { icon: '＋' })
       );
       $('#skAdd').onclick = async () => {
         try { await settingsPost('/settings/skills', { action: 'add', repo: $('#skRepo').value, global: $('#skGlobal').checked, skill: $('#skName').value }); loadSettingsTab('skills'); } catch {}
       };
-      $('#skDel').onclick = async () => {
-        try { await settingsPost('/settings/skills', { action: 'remove', name: $('#skDelName').value, global: $('#skDelGlobal').checked }); loadSettingsTab('skills'); } catch {}
-      };
     } else if (tab === 'mods') {
       const d = await hapi('/settings/mods');
+      const mods = Array.isArray(d.mods) ? d.mods : [];
+      const rowsHtml = mods.length ? '<div class="mcp-list">' + mods.map((m) => {
+        const isBuiltin = m.scope === 'builtin';
+        const gAttr = m.scope === 'user' ? ' data-mod-global="1"' : '';
+        return '<div class="mcp-row"><div class="mcp-main"><div class="mcp-name"><span class="mcp-title">' + esc(m.name) + '</span>' +
+          (m.scope ? '<span class="mcp-tag">' + esc(m.scope) + '</span>' : '') +
+          '<span class="mcp-state ' + (m.disabled ? 'off' : 'ok') + '">' + esc(m.disabled ? t('modStateDisabled') : t('modStateEnabled')) + '</span></div>' +
+          (m.detail ? '<div class="mcp-detail wrap">' + esc(m.detail) + '</div>' : '') + '</div>' +
+          (isBuiltin ? '' : '<div class="mod-actions"><button type="button" class="ibtn" data-mod-act="' + (m.disabled ? 'enable' : 'disable') + '" data-mod-name="' + esc(m.name) + '"' + gAttr + '>' + (m.disabled ? t('enable') : t('disable')) + '</button><button type="button" class="ibtn danger" data-mod-act="remove" data-mod-name="' + esc(m.name) + '"' + gAttr + '>' + t('delete') + '</button></div>') +
+          '</div>';
+      }).join('') + '</div>' : '<div class="set-empty">' + esc(t('modsNo')) + '</div>';
+      const rawHtml = String(d.text || '').trim() ? '<details class="set-raw"><summary>' + esc(t('rawOutput')) + '</summary>' + setOut(d.text || '', 'cmdc mods list') + '</details>' : '';
       const form = '<div class="set-form">' +
         '<div class="set-form-grid"><div class="field span2"><label>' + t('modNameSourceNpmOwnerRepoPath') + '</label><input id="mdName" placeholder="todos"></div></div>' +
         '<label class="chk" style="margin-top:10px"><input type="checkbox" id="mdGlobal"> ' + t('globalUserScope') + '</label>' +
         '<div class="ibuttons" style="margin-top:0"><button class="ibtn primary" id="mdEnable">' + t('enable') + '</button><button class="ibtn" id="mdDisable">' + t('disable') + '</button><button class="ibtn" id="mdAdd">' + t('install') + '</button><button class="ibtn danger" id="mdRemove">' + t('delete') + '</button></div></div>';
       body.innerHTML = setPane(
-        setCard(t('mods'), setOut(d.text || '', 'cmdc mods'), { icon: '🧰' }) +
+        setCard(t('mods'), rowsHtml + rawHtml, { icon: '🧰' }) +
         setCard(t('manageMods'), form, { icon: '⚙' })
       );
       const act = (action) => async () => {
@@ -2709,10 +2767,18 @@ async function loadSettingsTab(tab) {
       $('#mdAdd').onclick = act('add');
     } else if (tab === 'taste') {
       const d = await hapi('/settings/taste');
+      const packages = Array.isArray(d.packages) ? d.packages : [];
+      const listHtml = packages.length ? '<div class="mcp-list">' + packages.map((p) =>
+        '<div class="mcp-row"><div class="mcp-main"><div class="mcp-name"><span class="mcp-title">' + esc(p.name) + '</span>' +
+        (p.isPublic ? '<span class="mcp-tag">public</span>' : '') +
+        '<span class="mcp-tag">' + esc(t('tasteLearnings', { n: p.learnings })) + '</span>' +
+        (p.updated ? '<span class="mcp-tag">' + esc(p.updated) + '</span>' : '') + '</div></div></div>').join('') + '</div>'
+        : '<div class="set-empty">' + esc(t('tasteNoPackages')) + '</div>';
+      const rawHtml = String(d.text || '').trim() ? '<details class="set-raw"><summary>' + esc(t('rawOutput')) + '</summary>' + setOut(d.text || '', 'cmdc taste list') + '</details>' : '';
       const intro = '<div class="set-form"><div class="set-card-hint" style="margin-bottom:10px">' + esc(t('viewAndEditWhatTheAgentRemembers')) + '</div><button class="btn primary" id="openTasteBtn">' + t('openTasteEditor') + '</button></div>';
       body.innerHTML = setPane(
         setCard(t('taste'), intro, { icon: '🧠' }) +
-        setCard(t('tastePackagesCmdcTasteLs'), setOut(d.text || '', 'cmdc taste ls'), { icon: '▤' })
+        setCard(t('tastePackagesCmdcTasteLs'), listHtml + rawHtml, { icon: '▤' })
       );
       $('#openTasteBtn').onclick = () => { $('#settingsModal').classList.remove('show'); openTasteModal(); };
     } else if (tab === 'providers') {
@@ -2726,12 +2792,16 @@ async function loadSettingsTab(tab) {
       );
     } else if (tab === 'cloud') {
       const d = await hapi('/settings/cloud');
-      const stopForm = '<div class="set-form"><div class="row"><div class="field"><input id="clId" placeholder="session id"></div><button class="btn" id="clStop" style="flex:0 0 auto;align-self:flex-end;margin-bottom:12px">' + t('stop') + '</button></div></div>';
-      body.innerHTML = setPane(
-        setCard(t('cloud'), setOut(d.text || '', 'cmdc cloud'), { icon: '☁' }) +
-        setCard(t('stopCloudSession'), stopForm, { icon: '■' })
-      );
-      $('#clStop').onclick = async () => { try { await settingsPost('/settings/cloud', { action: 'stop', sessionId: $('#clId').value }); loadSettingsTab('cloud'); } catch {} };
+      const sessions = Array.isArray(d.sessions) ? d.sessions : [];
+      const listHtml = sessions.length ? '<div class="mcp-list">' + sessions.map((s) =>
+        '<div class="mcp-row"><div class="mcp-main"><div class="mcp-name"><span class="mcp-title">' + esc(s.id) + '</span>' +
+        (s.status ? '<span class="mcp-state ' + (/run|start|active|pending|queue/i.test(s.status) ? 'ok' : 'off') + '">' + esc(s.status) + '</span>' : '') +
+        (s.age ? '<span class="mcp-tag">' + esc(s.age) + '</span>' : '') + '</div>' +
+        (s.repo ? '<div class="mcp-detail">' + esc(s.repo) + '</div>' : '') + '</div>' +
+        '<button type="button" class="ibtn danger mcp-del" data-cloud-stop="' + esc(s.id) + '">' + t('stop') + '</button></div>').join('') + '</div>'
+        : '<div class="set-empty">' + esc(t('cloudNoSessions')) + '</div>';
+      const rawHtml = String(d.text || '').trim() ? '<details class="set-raw"><summary>' + esc(t('rawOutput')) + '</summary>' + setOut(d.text || '', 'cmdc cloud list') + '</details>' : '';
+      body.innerHTML = setPane(setCard(t('cloud'), listHtml + rawHtml, { icon: '☁' }));
     } else if (tab === 'safety') {
       const d = await hapi('/settings/safety');
       const objText = (obj) => obj == null ? '' : JSON.stringify(obj, null, 2);

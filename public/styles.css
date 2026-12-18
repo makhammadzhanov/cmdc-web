@@ -991,3 +991,6 @@ mark.find-hit.current { background: var(--accent); color: var(--accent-contrast)
 .set-kv { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset-bg); min-width: 0; }
 .set-kv span { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
 .set-kv b { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mcp-detail.wrap { white-space: normal; }
+.mod-actions { display: flex; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
