@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startServer, api, getFreePort, delay } from './helpers.mjs';
+import { startServer, api, delay, launchChromeWithCdp } from './helpers.mjs';
 
 function findChrome() {
   const candidates = [
@@ -35,23 +34,9 @@ test('UI smoke: boot, chat, in-chat search, language switch', { skip: !chromePat
     const cid = cj.json.chat.id;
     fs.appendFileSync(path.join(server.state, 'data', 'chats', cid, 'events.ndjson'), JSON.stringify({ ts: Date.now(), kind: 'user', text: 'Hello UI smoke message' }) + '\n');
 
-    const cport = await getFreePort();
-    proc = spawn(chromePath, [
-      '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
-      '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${cport}`,
-      `--user-data-dir=${chromeProfile}`, '--window-size=1280,860', 'about:blank',
-    ], { stdio: 'ignore' });
-
-    let wsUrl = null;
-    for (let i = 0; i < 100; i++) {
-      try {
-        const list = await (await fetch(`http://127.0.0.1:${cport}/json/list`)).json();
-        if (list.length) { wsUrl = list[0].webSocketDebuggerUrl; break; }
-      } catch {}
-      await delay(150);
-    }
-    assert.ok(wsUrl, 'DevTools endpoint did not start');
-    ws = new WebSocket(wsUrl);
+    const launched = await launchChromeWithCdp(chromePath, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], chromeProfile);
+    proc = launched.proc;
+    ws = new WebSocket(launched.wsUrl);
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
 
     let id = 0;

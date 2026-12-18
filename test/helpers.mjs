@@ -19,6 +19,37 @@ export async function getFreePort() {
   });
 }
 
+export async function launchChromeWithCdp(chromePath, baseArgs, profileDir) {
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const cport = await getFreePort();
+    const args = [
+      ...baseArgs,
+      '--disable-background-networking', '--disable-extensions', '--disable-sync', '--mute-audio',
+      `--remote-debugging-port=${cport}`,
+      `--user-data-dir=${profileDir}-${attempt}`,
+      'about:blank',
+    ];
+    const proc = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    try { proc.stderr && proc.stderr.on('data', (d) => { err += d; }); } catch {}
+    let wsUrl = null;
+    for (let i = 0; i < 120; i++) {
+      try {
+        const list = await (await fetch(`http://127.0.0.1:${cport}/json/list`)).json();
+        if (list.length && list[0].webSocketDebuggerUrl) { wsUrl = list[0].webSocketDebuggerUrl; break; }
+      } catch {}
+      if (proc.exitCode !== null) break;
+      await delay(150);
+    }
+    if (wsUrl) return { proc, wsUrl, cport };
+    lastErr = 'attempt ' + attempt + ' exit=' + proc.exitCode + ' stderr=' + err.slice(-400);
+    try { proc.kill(); } catch {}
+    await delay(500);
+  }
+  throw new Error('DevTools endpoint did not start: ' + lastErr);
+}
+
 export async function startServer(opts = {}) {
   const token = opts.token || 'test-token';
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdc-web-test-'));
