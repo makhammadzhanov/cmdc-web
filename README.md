@@ -25,6 +25,14 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 |---|---|
 | ![cmdc-web dark theme](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-dark.png) | ![cmdc-web light theme](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-light.png) |
 
+| Settings: skills | Settings: MCP servers |
+|---|---|
+| ![settings](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-skills.png) | ![mcp servers](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-mcp.png) |
+
+![Side-by-side diff](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-diff.png)
+
+See [CHANGELOG.md](https://github.com/makhammadzhanov/cmdc-web/blob/main/CHANGELOG.md) for release history.
+
 ---
 
 ## Features

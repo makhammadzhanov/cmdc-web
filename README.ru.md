@@ -18,6 +18,20 @@ cmdc-web
 
 [English README](README.md)
 
+## Скриншоты
+
+| Тёмная тема | Светлая тема |
+|---|---|
+| ![cmdc-web тёмная тема](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-dark.png) | ![cmdc-web светлая тема](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-light.png) |
+
+| Настройки: скиллы | Настройки: MCP-серверы |
+|---|---|
+| ![настройки](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-skills.png) | ![MCP-серверы](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-mcp.png) |
+
+![Диффы side-by-side](https://raw.githubusercontent.com/makhammadzhanov/cmdc-web/main/docs/screenshot-diff.png)
+
+История изменений: [CHANGELOG.md](https://github.com/makhammadzhanov/cmdc-web/blob/main/CHANGELOG.md).
+
 ## Возможности
 
 **Чат с агентом**
