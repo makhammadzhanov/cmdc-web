@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { startServer, api, delay } from './helpers.mjs';
@@ -88,6 +89,85 @@ test('hosts and search endpoints respond', async () => {
   const search = await api(server, '/api/search?q=hello');
   assert.equal(search.res.status, 200);
   assert.ok(Array.isArray(search.json.results));
+});
+
+test('fork and regenerate rewrite chat events and transcripts', async () => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdc-web-home-'));
+  const projectDir = path.join(fakeHome, 'proj');
+  fs.mkdirSync(projectDir, { recursive: true });
+  const sessDir = path.join(fakeHome, '.commandcode', 'projects', 'proj');
+  fs.mkdirSync(sessDir, { recursive: true });
+  const sid = 'orig-session-1';
+  const tp = path.join(sessDir, sid + '.jsonl');
+  const header = { type: 'session', version: 3, id: sid, timestamp: new Date().toISOString(), cwd: projectDir };
+  const msg = (id, parentId, role, text) => ({ type: 'message', id, parentId, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }], meta: { messageId: 'old-' + id } } });
+  const transcript = [
+    header,
+    msg('a1', null, 'user', 'q1'),
+    msg('a2', 'a1', 'assistant', 'r1'),
+    msg('a3', 'a2', 'user', 'q2'),
+    msg('a4', 'a3', 'assistant', 'r2'),
+  ];
+  fs.writeFileSync(tp, transcript.map((x) => JSON.stringify(x)).join('\n') + '\n');
+  fs.writeFileSync(path.join(sessDir, sid + '.meta.json'), JSON.stringify({ title: 'orig', model: 'acme/stub-model' }));
+
+  const srv = await startServer({ env: { USERPROFILE: fakeHome, HOME: fakeHome } });
+  try {
+    const pj = await api(srv, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Proj' }) });
+    const chat = (await api(srv, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Source Chat', model: 'acme/stub-model' }) })).json.chat;
+    const metaFile = path.join(srv.state, 'data', 'chats', chat.id, 'meta.json');
+    const rawMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    rawMeta.acpSessionId = sid; rawMeta.sessionId = sid; rawMeta.syncLine = 5;
+    fs.writeFileSync(metaFile, JSON.stringify(rawMeta, null, 2));
+    const now = Date.now();
+    const turn = (k, q, a) => [
+      { ts: now - 9000 + k * 1000, kind: 'user', text: q },
+      { ts: now - 8900 + k * 1000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: k } } },
+      { ts: now - 8800 + k * 1000, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: a } } },
+      { ts: now - 8700 + k * 1000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: k } } },
+      { ts: now - 8600 + k * 1000, kind: 'cmdc', payload: { type: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1 }, durationMs: 5, finalText: a } },
+    ];
+    fs.writeFileSync(path.join(srv.state, 'data', 'chats', chat.id, 'events.ndjson'), [...turn(1, 'q1', 'r1'), ...turn(2, 'q2', 'r2')].map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+    // fork keeps the first user turn and clones the transcript prefix
+    let r = await api(srv, '/api/chats/' + chat.id + '/fork', { method: 'POST', body: JSON.stringify({ userCount: 1 }) });
+    assert.equal(r.res.status, 200);
+    const forked = r.json.chat;
+    assert.equal(forked.acpSessionId, forked.id);
+    assert.equal(forked.forkOf, chat.id);
+    assert.match(forked.name, /\(fork\)$/);
+    const forkEvents = fs.readFileSync(path.join(srv.state, 'data', 'chats', forked.id, 'events.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(forkEvents.filter((x) => x.kind === 'user').map((x) => x.text).join(','), 'q1');
+    assert.ok(!forkEvents.some((x) => x.kind === 'cmdc' && x.payload && x.payload.type === 'result' && x.payload.finalText === 'r2'));
+    const ftp = path.join(sessDir, forked.id + '.jsonl');
+    assert.ok(fs.existsSync(ftp), 'fork transcript should exist');
+    const forkLines = fs.readFileSync(ftp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(forkLines.length, 3);
+    assert.equal(forkLines[0].id, forked.id);
+    assert.equal(forkLines[1].message.content[0].text, 'q1');
+    assert.equal(forkLines[2].message.content[0].text, 'r1');
+    assert.notEqual(forkLines[1].id, 'a1');
+    assert.equal(forkLines[2].parentId, forkLines[1].id);
+    assert.equal(forkLines[0].cwd, projectDir);
+    const forkMeta = JSON.parse(fs.readFileSync(path.join(sessDir, forked.id + '.meta.json'), 'utf8'));
+    assert.equal(forkMeta.parentSessionId, sid);
+
+    // regenerate strips the last turn from transcript and events, then re-prompts
+    r = await api(srv, '/api/chats/' + chat.id + '/regenerate', { method: 'POST', body: '{}' });
+    assert.equal(r.res.status, 200);
+    const stream = r.text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    assert.ok(stream.some((x) => x.kind === 'cmdc' && x.payload && x.payload.type === 'result'));
+    const trimmed = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(trimmed.length, 3, 'transcript should keep only the first turn');
+    assert.equal(trimmed[2].message.content[0].text, 'r1');
+    const after = await api(srv, '/api/chats/' + chat.id + '?since=0');
+    const deltas = after.json.records.filter((x) => x.kind === 'cmdc' && x.payload && x.payload.type === 'event' && x.payload.event.type === 'text_delta');
+    assert.deepEqual(deltas.map((x) => x.payload.event.delta), ['r1']);
+    assert.deepEqual(after.json.records.filter((x) => x.kind === 'user').map((x) => x.text), ['q1', 'q2']);
+  } finally {
+    await srv.stop();
+    try { fs.rmSync(fakeHome, { recursive: true, force: true }); } catch {}
+  }
 });
 
 test('startup: CLI flags in help and npm update check notice', async () => {

@@ -1115,6 +1115,10 @@ async function handleSend(req, res, chatId) {
   if (promptByChat.has(chatId)) return json(res, 409, { error: 'the agent is already working in this chat' });
   let body;
   try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
+  return await startSend(res, chatId, body, meta);
+}
+
+async function startSend(res, chatId, body, meta) {
   const { blocks, text } = buildPromptBlocks(meta, body);
   if (!blocks.length) return json(res, 400, { error: 'empty message' });
   if (!fs.existsSync(meta.cwd)) return json(res, 400, { error: 'project folder not found: ' + meta.cwd });
@@ -1167,6 +1171,172 @@ async function handleSend(req, res, chatId) {
   client.call('session/prompt', { sessionId, prompt: blocks })
     .then((result) => finishPrompt(ctx, result, null))
     .catch((err) => finishPrompt(ctx, null, err));
+}
+
+function readTranscriptLines(tp) {
+  try {
+    const raw = fs.readFileSync(tp, 'utf8').split('\n');
+    if (raw.length && raw[raw.length - 1] === '') raw.pop();
+    return raw;
+  } catch { return null; }
+}
+function transcriptCutBeforePrompt(lines, promptNo) {
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    let e; try { e = JSON.parse(lines[i]); } catch { continue; }
+    if (isTranscriptUserText(e)) {
+      count++;
+      if (count === promptNo) return i;
+    }
+  }
+  return lines.length;
+}
+function cloneTranscriptPrefix(prefixLines, newId) {
+  if (!prefixLines || !prefixLines.length) return [];
+  let header;
+  try { header = JSON.parse(prefixLines[0]); } catch { header = null; }
+  const out = [];
+  if (header && header.type === 'session') {
+    header.id = newId;
+    header.timestamp = new Date().toISOString();
+    out.push(JSON.stringify(header));
+  } else if (prefixLines[0]) {
+    out.push(prefixLines[0]);
+  }
+  const idMap = new Map();
+  for (let k = 1; k < prefixLines.length; k++) {
+    let e; try { e = JSON.parse(prefixLines[k]); } catch { out.push(prefixLines[k]); continue; }
+    if (e && e.type === 'message') {
+      const oldId = e.id;
+      const newMsgId = crypto.randomBytes(4).toString('hex');
+      if (oldId) idMap.set(oldId, newMsgId);
+      e.id = newMsgId;
+      if (e.parentId) e.parentId = idMap.get(e.parentId) || null;
+      if (e.message && e.message.meta && e.message.meta.messageId) e.message.meta.messageId = crypto.randomUUID();
+    }
+    out.push(JSON.stringify(e));
+  }
+  return out;
+}
+
+async function handleFork(req, res, chatId) {
+  const orig = loadMeta(chatId);
+  if (!orig) return json(res, 404, { error: 'chat not found' });
+  if (promptByChat.has(chatId)) return json(res, 409, { error: 'the agent is still working' });
+  let body = {};
+  try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
+  const userCount = Math.max(0, Math.floor(Number(body.userCount) || 0));
+
+  let records = [];
+  try {
+    records = fs.readFileSync(eventsPath(chatId), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch {}
+  let users = 0, eventCut = records.length;
+  if (userCount === 0) eventCut = 0;
+  else {
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].kind === 'user') { users++; if (users === userCount + 1) { eventCut = i; break; } }
+    }
+  }
+  const outRecords = records.slice(0, eventCut);
+
+  const newId = crypto.randomUUID();
+  const newMeta = { ...orig, id: newId, createdAt: Date.now(), updatedAt: Date.now(), acpSessionId: null, sessionId: null, name: (orig.name || 'Chat') + ' (fork)', forkOf: chatId, forkUserCount: userCount, syncLine: 0 };
+  const lastUser = [...outRecords].reverse().find((r) => r.kind === 'user');
+  newMeta.lastPreview = lastUser ? String(lastUser.text || '').slice(0, 140) : '';
+  newMeta.lastAt = Date.now();
+
+  if (orig.acpSessionId && userCount > 0) {
+    const tp = findSessionFile(orig.acpSessionId);
+    if (tp) {
+      const lines = readTranscriptLines(tp);
+      if (lines && lines.length) {
+        const cut = transcriptCutBeforePrompt(lines, userCount + 1);
+        const prefix = lines.slice(0, cut);
+        const cloned = cloneTranscriptPrefix(prefix, newId);
+        if (cloned.length) {
+          try {
+            const dir = path.dirname(tp);
+            const base = path.basename(tp, '.jsonl');
+            fs.writeFileSync(path.join(dir, newId + '.jsonl'), cloned.join('\n') + '\n');
+            try {
+              let om = null;
+              try { om = JSON.parse(fs.readFileSync(path.join(dir, base + '.meta.json'), 'utf8')); } catch {}
+              fs.writeFileSync(path.join(dir, newId + '.meta.json'), JSON.stringify({ ...(om || {}), title: newMeta.name, userRenamed: true, model: (om && om.model) || orig.model, parentSessionId: orig.acpSessionId, createdAt: new Date().toISOString() }, null, 2));
+            } catch {}
+            newMeta.acpSessionId = newId;
+            newMeta.sessionId = newId;
+            newMeta.syncLine = cloned.length;
+            transcriptPathCache.set(newId, { path: path.join(dir, newId + '.jsonl'), at: Date.now() });
+          } catch {}
+        }
+      }
+    }
+  }
+
+  fs.mkdirSync(chatDir(newId), { recursive: true });
+  fs.writeFileSync(eventsPath(newId), outRecords.map((r) => JSON.stringify(r) + '\n').join(''));
+  saveMeta(newMeta);
+  return json(res, 200, { chat: newMeta });
+}
+
+async function handleRegenerate(req, res, chatId) {
+  const meta = loadMeta(chatId);
+  if (!meta) return json(res, 404, { error: 'chat not found' });
+  if (promptByChat.has(chatId)) return json(res, 409, { error: 'the agent is still working' });
+  let raw = [];
+  try { raw = fs.readFileSync(eventsPath(chatId), 'utf8').split('\n').filter(Boolean); } catch {}
+  const recs = raw.map((l) => { try { return JSON.parse(l); } catch { return null; } });
+  let lastUserIdx = -1, userTotal = 0;
+  for (let i = 0; i < recs.length; i++) {
+    if (recs[i] && recs[i].kind === 'user') { lastUserIdx = i; userTotal++; }
+  }
+  if (lastUserIdx < 0) return json(res, 400, { error: 'nothing to regenerate' });
+  const userRec = recs[lastUserIdx];
+  const reservation = { chatId, reserved: true };
+  promptByChat.set(chatId, reservation);
+  try {
+    if (meta.acpSessionId) {
+      const tp = findSessionFile(meta.acpSessionId);
+      if (tp) {
+        const lines = readTranscriptLines(tp);
+        if (lines) {
+          const cut = transcriptCutBeforePrompt(lines, userTotal);
+          if (cut < lines.length) {
+            try {
+              fs.writeFileSync(tp, lines.slice(0, cut).join('\n') + (cut ? '\n' : ''));
+              transcriptSyncState.delete(chatId);
+              meta.syncLine = cut;
+            } catch {}
+          }
+        }
+      }
+      const entry = sessionsById.get(meta.acpSessionId);
+      const client = (entry && entry.client) || getClient(meta.cwd);
+      try { if (client && client.isAlive()) await client.call('session/close', { sessionId: meta.acpSessionId }); } catch {}
+      sessionsById.delete(meta.acpSessionId);
+      transcriptPathCache.delete(meta.acpSessionId);
+    }
+    try {
+      fs.writeFileSync(eventsPath(chatId), raw.slice(0, lastUserIdx).join('\n') + (lastUserIdx ? '\n' : ''));
+    } catch (e) { return json(res, 500, { error: 'failed to rewrite chat: ' + e.message }); }
+    saveMeta(meta);
+  } finally {
+    if (promptByChat.get(chatId) === reservation) promptByChat.delete(chatId);
+  }
+
+  const body = { text: userRec.text || '' };
+  const images = [];
+  for (const a of Array.isArray(userRec.attachments) ? userRec.attachments : []) {
+    if (a && a.kind === 'image' && a.file) {
+      try {
+        const p = path.join(chatDir(chatId), 'uploads', a.file);
+        images.push({ name: a.name || a.file, mimeType: a.mimeType || 'image/png', data: fs.readFileSync(p).toString('base64') });
+      } catch {}
+    }
+  }
+  if (images.length) body.images = images;
+  return await startSend(res, chatId, body, meta);
 }
 
 function resolveInteraction(chatId, id, optionId) {
@@ -1994,6 +2164,8 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (action === 'send' && req.method === 'POST') return await handleSend(req, res, id);
+      if (action === 'fork' && req.method === 'POST') return await handleFork(req, res, id);
+      if (action === 'regenerate' && req.method === 'POST') return await handleRegenerate(req, res, id);
 
       if (action === 'stop' && req.method === 'POST') {
         const ctx = promptByChat.get(id);

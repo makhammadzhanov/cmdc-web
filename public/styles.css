@@ -462,6 +462,27 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
   transition: background var(--dur-1), color var(--dur-1), border-color var(--dur-1);
 }
 .msg-copy:hover { background: var(--bg-3); border-color: var(--line); color: var(--txt); }
+.msg-more { padding: 0 7px; font-size: 14px; line-height: 1; }
+.msg-menu {
+  position: fixed; z-index: 400; min-width: 200px; max-width: calc(100vw - 16px);
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, .35)); padding: 4px;
+}
+.msg-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0;
+  border-radius: 6px; padding: 6px 10px; color: var(--txt); font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.msg-menu button:hover { background: var(--bg-3); }
+.msg-menu .mm-ic { width: 14px; text-align: center; color: var(--muted); flex: 0 0 auto; }
+.msg.user.editing { align-items: flex-end; }
+.msg-edit-bubble { width: min(680px, 88vw); max-width: 92%; }
+.msg-edit-input {
+  width: 100%; background: var(--bg-3); color: var(--txt); border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; resize: vertical;
+  min-height: 64px; outline: none;
+}
+.msg-edit-input:focus { border-color: var(--accent); }
+.msg-edit-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
 .load-earlier {
   display: block; margin: 0 auto 10px; background: var(--bg-3); border: 1px solid var(--line);
   color: var(--muted); border-radius: 999px; padding: 5px 14px; font-size: 12px; cursor: pointer;

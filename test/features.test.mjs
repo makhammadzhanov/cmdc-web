@@ -311,6 +311,27 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
     assert.equal(win3.msgs, 240);
     assert.equal(win3.btn, false);
 
+    await evaluate(`[...document.querySelectorAll('#messages .msg.assistant [data-mmsg]')].pop().click()`);
+    await delay(250);
+    const menuUi = await evaluate(`({ items: [...document.querySelectorAll('.msg-menu [data-mact]')].map((b) => b.dataset.mact) })`);
+    for (const k of ['copy-text', 'again', 'fork', 'regen']) assert.ok(menuUi.items.includes(k), 'menu should include ' + k + ': ' + menuUi.items.join(','));
+    await evaluate(`document.querySelector('.msg-menu [data-mact="fork"]').click()`);
+    await delay(1800);
+    const forkUi = await evaluate(`({ name: document.querySelector('#chatName')?.textContent || '', users: [...document.querySelectorAll('#messages .msg.user .bubble')].pop()?.textContent || '' })`);
+    assert.match(forkUi.name, /\(fork\)$/);
+    assert.equal(forkUi.users, 'question 119');
+    await evaluate(`[...document.querySelectorAll('#messages .msg.user [data-mmsg]')].pop().click()`);
+    await delay(250);
+    await evaluate(`document.querySelector('.msg-menu [data-mact="edit"]').click()`);
+    await delay(300);
+    const editVal = await evaluate(`document.querySelector('#msgEditInput')?.value`);
+    assert.equal(editVal, 'question 119');
+    await evaluate(`document.querySelector('#msgEditInput').value = 'Edited big question'; document.querySelector('[data-edit-send]').click()`);
+    await delay(2400);
+    const editUi = await evaluate(`({ name: document.querySelector('#chatName')?.textContent || '', user: [...document.querySelectorAll('#messages .msg.user .bubble')].pop()?.textContent || '' })`);
+    assert.match(editUi.name, /\(fork\)$/);
+    assert.equal(editUi.user, 'Edited big question');
+
     await evaluate(`document.querySelector('#modelChip').click()`);
     await delay(1200);
     const favBefore = await evaluate(`({ hasStar: !!document.querySelector('#modelList .mitem[data-id="acme/stub-model"] .mfav') })`);

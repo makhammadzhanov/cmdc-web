@@ -68,6 +68,8 @@ let renderScheduled = false;
 let streamEl = null;
 let msgNodes = [];
 let messagesMode = '';
+let editingMsg = -1;
+let msgMenuEl = null;
 let renderStart = 0;
 let renderedStart = -1;
 let earlierEl = null;
@@ -861,6 +863,185 @@ function quoteMessage(i) {
   autoGrow();
   try { localStorage.setItem('cmdc_draft_' + currentChatId, input.value); } catch {}
 }
+function messagePlainText(m) {
+  if (!m) return '';
+  if (m.role === 'user' || m.role === 'error') return String(m.text || '');
+  const parts = [];
+  for (const b of m.blocks || []) if (b.type === 'text' && (b.text || '').trim()) parts.push(b.text);
+  return parts.join('\n\n').trim();
+}
+function userCountUpTo(i) {
+  let n = 0;
+  for (let k = 0; k <= i; k++) if (msgs[k] && msgs[k].role === 'user') n++;
+  return n;
+}
+function lastAssistantIndex() {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role === 'assistant' && messagePlainText(m)) return i;
+  }
+  return -1;
+}
+function lastUserTextBefore(i) {
+  for (let k = i; k >= 0; k--) {
+    const m = msgs[k];
+    if (m.role === 'user' && (m.text || '').trim()) return m.text;
+  }
+  return '';
+}
+function closeMsgMenu() {
+  if (msgMenuEl) { msgMenuEl.remove(); msgMenuEl = null; }
+}
+function openMsgMenu(btn, mi) {
+  closeMsgMenu();
+  const m = msgs[mi];
+  if (!m) return;
+  const text = messagePlainText(m);
+  const items = [];
+  if (m.role === 'user' && (m.text || '').trim()) items.push({ act: 'edit', icon: '✎', label: t('editAndSend') });
+  if (text) items.push({ act: 'copy-text', icon: 'T', label: t('copyText') });
+  if (m.role === 'assistant' && text && mi === lastAssistantIndex() && !running && !streaming) items.push({ act: 'regen', icon: '↻', label: t('regenerate') });
+  if (m.role === 'user' && (m.text || '').trim()) items.push({ act: 'again', icon: '↻', label: t('repeatInNewChat') });
+  if (m.role === 'assistant' && lastUserTextBefore(mi)) items.push({ act: 'again', icon: '↻', label: t('repeatInNewChat') });
+  if ((m.role === 'user' && (m.text || '').trim()) || (m.role === 'assistant' && text)) items.push({ act: 'fork', icon: '⑂', label: t('forkFromHere') });
+  if (!items.length) return;
+  const el = document.createElement('div');
+  el.className = 'msg-menu';
+  el.setAttribute('role', 'menu');
+  el.innerHTML = items.map((it) => '<button type="button" role="menuitem" data-mact="' + it.act + '" data-mmi="' + mi + '"><span class="mm-ic">' + it.icon + '</span><span>' + esc(it.label) + '</span></button>').join('');
+  document.body.appendChild(el);
+  msgMenuEl = el;
+  const r = btn.getBoundingClientRect();
+  const mr = el.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - mr.width - 8, Math.max(8, r.left));
+  let top = r.bottom + 4;
+  if (top + mr.height > window.innerHeight - 8) top = Math.max(8, r.top - mr.height - 4);
+  el.style.left = left + 'px';
+  el.style.top = top + 'px';
+}
+document.addEventListener('click', async (e) => {
+  const item = e.target.closest('[data-mact]');
+  if (!item) {
+    if (msgMenuEl && !e.target.closest('.msg-menu') && !e.target.closest('[data-mmsg]')) closeMsgMenu();
+    return;
+  }
+  const act = item.dataset.mact, mi = +item.dataset.mmi;
+  closeMsgMenu();
+  if (act === 'copy-text') {
+    const ok = await copyText(messagePlainText(msgs[mi]));
+    toast(ok ? t('copied') : t('failedToCopy'));
+  } else if (act === 'edit') {
+    editingMsg = mi;
+    scheduleRender();
+    setTimeout(() => { const ta = $('#msgEditInput'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 40);
+  } else if (act === 'regen') {
+    regenerate();
+  } else if (act === 'again') {
+    repeatInNewChat(mi);
+  } else if (act === 'fork') {
+    forkFromMessage(mi);
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && msgMenuEl) closeMsgMenu(); });
+async function forkChat(userCount) {
+  const j = await hapi('/chats/' + currentChatId + '/fork', { method: 'POST', body: JSON.stringify({ userCount }) });
+  return j.chat;
+}
+async function forkFromMessage(mi) {
+  if (!currentChatId) return;
+  if (streaming || running) { toast(t('waitTheAgentIsReplying')); return; }
+  const uc = userCountUpTo(mi);
+  if (uc < 1) return;
+  try {
+    editingMsg = -1;
+    const chat = await forkChat(uc);
+    await Promise.all([loadChats(), loadProjects()]);
+    await openChat(chat.id);
+    toast(t('chatForked'));
+  } catch (e) { toast(e.message); }
+}
+async function repeatInNewChat(mi) {
+  if (!currentChatId) return;
+  if (streaming || running) { toast(t('waitTheAgentIsReplying')); return; }
+  const m = msgs[mi];
+  if (!m) return;
+  const text = m.role === 'user' ? (m.text || '') : lastUserTextBefore(mi);
+  if (!text.trim()) return;
+  try {
+    editingMsg = -1;
+    const body = { permissionMode: (meta && meta.permissionMode) || 'default' };
+    if (meta && meta.model) body.model = meta.model;
+    if (meta && meta.effort) body.effort = meta.effort;
+    if (meta && meta.projectId) body.projectId = meta.projectId; else body.cwd = meta && meta.cwd;
+    const { chat } = await api(hp('/chats'), { method: 'POST', body: JSON.stringify(body) });
+    await Promise.all([loadChats(), loadProjects()]);
+    await openChat(chat.id);
+    inputEl.value = text;
+    autoGrow();
+    await send();
+  } catch (e) { toast(e.message); }
+}
+async function sendEditedMessage(mi, text) {
+  if (!currentChatId) return;
+  if (streaming || running) { toast(t('waitTheAgentIsReplying')); return; }
+  try {
+    editingMsg = -1;
+    const uc = Math.max(0, userCountUpTo(mi) - 1);
+    const chat = await forkChat(uc);
+    await Promise.all([loadChats(), loadProjects()]);
+    await openChat(chat.id);
+    inputEl.value = text;
+    autoGrow();
+    await send();
+  } catch (e) { toast(e.message); scheduleRender(); }
+}
+async function regenerate() {
+  if (!currentChatId) return;
+  if (running || streaming) { toast(t('waitTheAgentIsReplying')); return; }
+  let lastUser = -1;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') { lastUser = i; break; }
+  if (lastUser < 0) { toast(t('nothingToRegenerate')); return; }
+  const chatId = currentChatId, host = currentHost;
+  const sameCtx = () => currentHost === host && currentChatId === chatId;
+  msgs.length = lastUser + 1;
+  running = true; streaming = true;
+  updateComposer();
+  render();
+  let streamErr = null;
+  try {
+    const res = await fetch('/api/h/' + encodeURIComponent(host) + '/chats/' + chatId + '/regenerate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': token },
+      body: '{}',
+    });
+    if (res.status === 401) { showAuth(); streamErr = t('tokenRequired'); }
+    else if (!res.ok) { let msg = 'HTTP ' + res.status; try { const j = await res.json(); if (j.error) msg = j.error; } catch {} streamErr = localizeServerError(msg); }
+    else {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          let rec; try { rec = JSON.parse(line); } catch { continue; }
+          if (rec.kind === 'done' || rec.ephemeral) continue;
+          if (!sameCtx()) continue;
+          applyRecord(rec);
+          scheduleRender();
+        }
+      }
+    }
+  } catch (e) { streamErr = e.message || String(e); }
+  streaming = false;
+  if (streamErr) toast(streamErr);
+  if (sameCtx()) await openChat(chatId);
+}
 function renderAssistant(m, mi) {
   let html = '<div class="msg assistant"><div class="avatar">C</div><div class="assistant-body"><div class="assistant-card' + (m.done ? '' : ' streaming') + '">';
   const canReply = (m.blocks || []).some((b) => b.type === 'text' && (b.text || '').trim());
@@ -904,7 +1085,7 @@ function renderAssistant(m, mi) {
       html += '<button class="taste-note" data-taste-open="1" title="' + t('openTaste') + '">🧠 Taste: ' + esc(tn.path) + (tn.snip ? ' — ' + esc(tn.snip) : '') + '</button>';
     }
   }
-  html += '</div><div class="msg-foot">' + (canReply ? '<button class="msg-copy" data-reply="' + mi + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + mi + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div></div>';
+  html += '</div><div class="msg-foot">' + (canReply ? '<button class="msg-copy" data-reply="' + mi + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + mi + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button><button class="msg-copy msg-more" data-mmsg="' + mi + '" title="' + t('moreActions') + '" aria-haspopup="menu">⋯</button></div></div></div>';
   return html;
 }
 
@@ -1023,7 +1204,10 @@ $('#planHistModal').addEventListener('click', (e) => { if (e.target.id === 'plan
 
 function messageHtml(m, i) {
   if (m.role === 'user') {
-    return '<div class="msg user"><div class="bubble">' + (m.text ? esc(m.text) : '') + attachmentsHtml(m) + '</div><div class="msg-foot">' + (m.text ? '<button class="msg-copy" data-reply="' + i + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div>';
+    if (editingMsg === i) {
+      return '<div class="msg user editing"><div class="bubble msg-edit-bubble"><textarea id="msgEditInput" class="msg-edit-input" rows="3">' + esc(m.text || '') + '</textarea><div class="msg-edit-actions"><button class="ibtn primary" data-edit-send="' + i + '">' + t('send') + '</button><button class="ibtn ghost" data-edit-cancel="1">' + t('cancel') + '</button></div></div></div>';
+    }
+    return '<div class="msg user"><div class="bubble">' + (m.text ? esc(m.text) : '') + attachmentsHtml(m) + '</div><div class="msg-foot">' + (m.text ? '<button class="msg-copy" data-reply="' + i + '" title="' + t('reply') + '">↩ ' + t('reply') + '</button>' : '') + '<button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button><button class="msg-copy msg-more" data-mmsg="' + i + '" title="' + t('moreActions') + '" aria-haspopup="menu">⋯</button></div></div>';
   }
   if (m.role === 'error') {
     return '<div class="msg error"><div class="bubble">⚠ ' + esc(m.text) + '</div><div class="msg-foot"><button class="msg-copy" data-copy="' + i + '" title="' + t('copyAsMarkdown') + '">⧉ ' + t('copy') + '</button></div></div>';
@@ -1142,6 +1326,7 @@ function updateScrollDownBtn() {
 }
 $('#messages').addEventListener('scroll', () => {
   const box = $('#messages');
+  if (msgMenuEl) closeMsgMenu();
   const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   if (Date.now() < scrollToBottomUntil) {
     if (near) { bottomMsgCount = msgs.length; scrollAtBottom = true; }
@@ -1187,6 +1372,17 @@ function expandAllMessages() {
 }
 
 $('#messages').addEventListener('click', async (e) => {
+  const msgMore = e.target.closest('[data-mmsg]');
+  if (msgMore) { e.stopPropagation(); openMsgMenu(msgMore, +msgMore.dataset.mmsg); return; }
+  if (e.target.closest('[data-edit-cancel]')) { editingMsg = -1; scheduleRender(); return; }
+  const editSend = e.target.closest('[data-edit-send]');
+  if (editSend) {
+    const mi = +editSend.dataset.editSend;
+    const ta = $('#msgEditInput');
+    const text = ta ? ta.value.trim() : '';
+    if (text) sendEditedMessage(mi, text);
+    return;
+  }
   if (e.target.closest('[data-load-earlier]')) { loadEarlier(); return; }
   const toolFull = e.target.closest('[data-tool-full]');
   if (toolFull) {
@@ -1569,6 +1765,7 @@ async function openChat(id) {
   bottomMsgCount = 0; scrollAtBottom = true; $('#scrollDownBtn').classList.add('hidden');
   currentChatId = id;
   meta = null; msgs = []; running = false; streaming = false; total = 0;
+  editingMsg = -1; closeMsgMenu();
   sessionCommands = []; ctxUsage = null; planEntries = null; planHistory = []; planEdits = {}; pendingAttachments = [];
   try { planEdits = JSON.parse(localStorage.getItem('cmdc_plan_edit_' + id) || '{}'); } catch {}
   closePopup();
