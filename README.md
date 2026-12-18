@@ -67,7 +67,7 @@ Open `http://127.0.0.1:8787`, enter the token from `.env` (it is not printed by 
 - Side-by-side model comparison (one prompt → two chats → streamed answers next to each other)
 - Scheduled / recurring prompts per chat (every N minutes, pause/delete)
 - `taste` editor (global and project `taste.md`): view, edit, toggle learning; note in chat when the agent saves a preference
-- Server settings: overview/status, MCP servers, skills, mods, providers, cloud sessions, config/trust files
+- Server settings dialog with sidebar navigation: overview (account/status/system), MCP servers, skills, mods, taste, providers, cloud sessions, config/trust files; output cards with copy buttons, persisted last tab, keyboard navigation and `Esc` to close
 - Import existing cmdc sessions (project session list + history replay)
 - Live TUI → web sync: messages sent in a terminal session appear in the web chat automatically
 
