@@ -1,7 +1,7 @@
 import ru from './locales/ru.js';
 import en from './locales/en.js';
 import serverErrorsRu from './locales/server-errors.ru.js';
-import { esc, verCmp, messagePlainText, messageQuoteText, quoteExcerpt } from './lib/text.js';
+import { esc, verCmp, messagePlainText, messageQuoteText, quoteExcerpt, stripAnsi } from './lib/text.js';
 import { md as mdCore } from './lib/markdown.js';
 import { unifiedToRows, renderUnifiedRows, diffToText, renderDiff as renderDiffCore } from './lib/diff.js';
 
@@ -702,9 +702,9 @@ function renderAssistant(m, mi) {
         html += '<div class="tool-body">';
         if (b.diffs && b.diffs.length) for (let di = 0; di < b.diffs.length; di++) html += renderDiff(b.diffs[di], mi, bi, di);
         const toolBlock = (label, text) => {
-          const s = String(text ?? '');
+          const s = stripAnsi(String(text ?? ''));
           if (s.length <= TOOL_TEXT_LIMIT || b.full) return '<div class="lbl">' + label + '</div><pre>' + esc(s) + '</pre>';
-          return '<div class="lbl">' + label + ' · ' + fmtInt(s.length) + ' ' + t('chars') + '</div><pre>' + esc(s.slice(0, TOOL_TEXT_LIMIT)) + '…</pre><button type="button" class="more-btn" data-tool-full="' + mi + ':' + bi + '">' + t('showMore') + '</button>';
+          return '<div class="lbl">' + label + ' · ' + fmtInt(s.length) + ' ' + t('chars') + '</div><pre>' + esc(s.slice(0, TOOL_TEXT_LIMIT)) + '\u2026</pre><button type="button" class="more-btn" data-tool-full="' + mi + ':' + bi + '">' + t('showMore') + '</button>';
         };
         if (b.input && Object.keys(b.input).length) html += toolBlock('input', JSON.stringify(b.input, null, 2));
         if (b.result) html += toolBlock('result', b.result);
@@ -2701,7 +2701,7 @@ function setOut(text, title) {
   const has = !!String(text || '').trim();
   return '<div class="set-out">' +
     '<div class="set-out-head"><span class="set-out-title">' + esc(title || '') + '</span><button type="button" class="set-mini" data-set-copy="1" title="' + esc(t('copy')) + '">⧉ ' + esc(t('copy')) + '</button></div>' +
-    (has ? '<pre class="set-pre">' + esc(text) + '</pre>' : '<div class="set-empty">' + esc(t('noData')) + '</div>') +
+    (has ? '<pre class="set-pre">' + esc(stripAnsi(text)) + '</pre>' : '<div class="set-empty">' + esc(t('noData')) + '</div>') +
     '</div>';
 }
 function setPane(html) { return '<div class="set-pane">' + html + '</div>'; }

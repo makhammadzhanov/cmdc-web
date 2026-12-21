@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, verCmp, messagePlainText, messageQuoteText, quoteExcerpt } from '../public/lib/text.js';
+import { esc, stripAnsi, verCmp, messagePlainText, messageQuoteText, quoteExcerpt } from '../public/lib/text.js';
 import { md, highlightCode, codeLangInfo, splitTableRow, isTableSep, diffCodeHtml } from '../public/lib/markdown.js';
 import { lcsDiffOps, opsToRows, unifiedToRows, renderSplitRows, renderUnifiedRows, diffToText, renderDiff } from '../public/lib/diff.js';
 
@@ -23,6 +23,22 @@ test('text helpers: escaping, versions, message text and quotes', () => {
   const long = quoteExcerpt('word '.repeat(100));
   assert.ok(long.endsWith('…'));
   assert.ok(long.length <= 281);
+});
+
+test('ansi: terminal color codes are stripped from command output', () => {
+  const raw = '\u001b[32m/\u001b[39m tests/custom-profile.test.ts \u001b[2m(\u001b[22m\u001b[2m28\u001b[22m tests\u001b[2m)\u001b[22m';
+  assert.equal(stripAnsi(raw), '/ tests/custom-profile.test.ts (28 tests)');
+  assert.equal(stripAnsi('\u001b[31;1mfail\u001b[0m\nline'), 'fail\nline');
+  assert.equal(stripAnsi('\u001b[?25lhide cursor\u001b[?25h'), 'hide cursor');
+  assert.equal(stripAnsi('\u001b]8;;https://x\u0007link\u001b]8;;\u0007'), 'link');
+  assert.equal(stripAnsi('plain'), 'plain');
+  assert.equal(stripAnsi(null), '');
+});
+
+test('ansi: windows CLIXML stderr becomes readable lines', () => {
+  const raw = ['git version 2.45.1.windows.1', 'v24.22.1\r', '11.19.1', '#< CLIXML\r', '<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">', '<S S="Error">_x001B_[31;1mgh: _x001B_[0m_x000D__x000A_</S>', '<S S="Error">_x001B_[31;1m_x001B_[36;1mLine |_x001B_[0m_x000D__x000A_</S>', '</Objs>'].join('\n');
+  assert.equal(stripAnsi(raw), 'git version 2.45.1.windows.1\nv24.22.1\n11.19.1\ngh: \nLine |\n');
+  assert.deepEqual(stripAnsi('a\r\nb\rc'), 'a\nb\nc');
 });
 
 test('markdown: tables, tasks, nested lists, quotes, inline formatting', () => {

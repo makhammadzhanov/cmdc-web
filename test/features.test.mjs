@@ -140,7 +140,7 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
       { ts: now - 2000, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_start', turnNumber: 1 } } },
       { ts: now - 1900, kind: 'cmdc', payload: { type: 'event', event: { type: 'text_delta', delta: md } } },
       { ts: now - 1850, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_queued', toolCallId: 't1', toolName: 'read', input: { file_path: 'big.txt' }, diffs: [{ path: 'a.txt', oldText: 'line1\nold', newText: 'line1\nnew' }] } } },
-      { ts: now - 1840, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_completed', toolCallId: 't1', toolName: 'read', result: [{ text: 'x'.repeat(9000) }] } } },
+      { ts: now - 1840, kind: 'cmdc', payload: { type: 'event', event: { type: 'tool_completed', toolCallId: 't1', toolName: 'read', result: [{ text: '\u001b[32m' + 'x'.repeat(9000) + '\u001b[0m' }] } } },
       { ts: now - 1800, kind: 'cmdc', payload: { type: 'event', event: { type: 'turn_end', turnNumber: 1 } } },
       { ts: now - 1700, kind: 'cmdc', payload: { type: 'result', subtype: 'success', stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0 }, durationMs: 50, finalText: md } },
     ];
@@ -246,9 +246,10 @@ test('UI features: auto language, code block, pin chat, favorites, sign out', { 
 
     await evaluate(`document.querySelector('#messages .blk.tool .tool-head').click()`);
     await delay(300);
-    const toolUi = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);
+    const toolUi = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0, ansi: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.includes('\u001b') || false })`);
     assert.ok(toolUi.more, 'large tool output should be collapsed behind a button');
     assert.ok(toolUi.len <= 6010, 'large tool output should be truncated while collapsed, got ' + toolUi.len);
+    assert.equal(toolUi.ansi, false, 'terminal ANSI codes must not be rendered');
     await evaluate(`document.querySelector('#messages .more-btn').click()`);
     await delay(300);
     const toolFull = await evaluate(`({ more: !!document.querySelector('#messages .more-btn'), len: [...document.querySelectorAll('#messages .tool-body pre')].pop()?.textContent.length || 0 })`);

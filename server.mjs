@@ -302,9 +302,10 @@ function existingUserTexts(chatId) {
   return out;
 }
 function extractToolResultText(b) {
-  if (typeof b.content === 'string') return b.content;
-  if (Array.isArray(b.content)) return b.content.map((c) => (c && c.type === 'text' ? c.text || '' : (c && c.content ? JSON.stringify(c.content) : ''))).join('\n');
-  return b.content ? JSON.stringify(b.content) : '';
+  const text = typeof b.content === 'string' ? b.content
+    : Array.isArray(b.content) ? b.content.map((c) => (c && c.type === 'text' ? c.text || '' : (c && c.content ? JSON.stringify(c.content) : ''))).join('\n')
+    : (b.content ? JSON.stringify(b.content) : '');
+  return stripAnsi(text);
 }
 const transcriptSyncState = new Map(); // chatId -> { path, byteOffset, lineCount, size, mtimeMs }
 async function syncChatTranscript(meta) {
@@ -855,20 +856,45 @@ function rec(chatId, ctx, record) {
   if (ctx && ctx.streamOpen) { try { ctx.send(record); } catch {} }
 }
 
+// Terminals emit ANSI color/control sequences; the UI renders text, not a terminal.
+// PowerShell on Windows dumps stderr as CLIXML with _xHHHH_ escapes (keep the readable lines).
+function stripAnsi(s) {
+  let t = String(s ?? '');
+  if (t.includes('#< CLIXML')) {
+    t = t.replace(/#< CLIXML\s*([\s\S]*)$/, (m, xml) => {
+      const lines = [];
+      xml.replace(/<S\b[^>]*>([\s\S]*?)<\/S>/g, (x, body) => {
+        let b = body.replace(/_x([0-9A-Fa-f]{4})_/g, (y, h) => String.fromCharCode(parseInt(h, 16)));
+        b = b.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+        lines.push(stripAnsi(b));
+        return '';
+      });
+      if (!lines.length) return '';
+      return lines.join('').replace(/\n{2,}/g, '\n').replace(/#< \/?CLIXML[^\n]*/g, '');
+    });
+  } else {
+    t = t.replace(/_x([0-9A-Fa-f]{4})_/g, (y, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+  return t
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b[@-Z\\-_]/g, '')
+    .replace(/\r\n?/g, '\n');
+}
 function toolResultText(u) {
   if (u.rawOutput !== undefined && u.rawOutput !== null) {
-    if (typeof u.rawOutput === 'string') return u.rawOutput;
-    try { return JSON.stringify(u.rawOutput, null, 2); } catch {}
+    if (typeof u.rawOutput === 'string') return stripAnsi(u.rawOutput);
+    try { return stripAnsi(JSON.stringify(u.rawOutput, null, 2)); } catch {}
   }
   if (Array.isArray(u.content)) {
-    return u.content.map((c) => {
+    return stripAnsi(u.content.map((c) => {
       if (c && c.type === 'content' && c.content) {
         if (typeof c.content.text === 'string') return c.content.text;
         return JSON.stringify(c.content);
       }
       if (c && typeof c.text === 'string') return c.text;
       return JSON.stringify(c);
-    }).join('\n');
+    }).join('\n'));
   }
   if (u.content && typeof u.content === 'object') return JSON.stringify(u.content);
   return '';
