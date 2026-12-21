@@ -92,6 +92,37 @@ test('hosts and search endpoints respond', async () => {
   assert.ok(Array.isArray(search.json.results));
 });
 
+test('host proxy: streaming is not aborted by the header timeout', async () => {
+  const srv = await startServer({ env: { CMDC_PROXY_HEADER_TIMEOUT_MS: '400' } });
+  let upstream;
+  try {
+    // A slow upstream: headers arrive at once, the body keeps streaming past the timeout.
+    upstream = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+      res.write('{"n":1}\n');
+      let i = 2;
+      const timer = setInterval(() => {
+        if (i > 6) { clearInterval(timer); res.end(); return; }
+        res.write(JSON.stringify({ n: i++ }) + '\n');
+      }, 150);
+    });
+    await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+    const port = upstream.address().port;
+    const hostsFile = path.join(srv.state, 'data', 'hosts.json');
+    fs.mkdirSync(path.dirname(hostsFile), { recursive: true });
+    fs.writeFileSync(hostsFile, JSON.stringify([{ id: 'h-stream', name: 'Stream', url: 'http://127.0.0.1:' + port, token: 't' }]));
+    const r = await fetch(srv.url + '/api/h/h-stream/chats', { headers: { 'X-Auth-Token': srv.token } });
+    assert.equal(r.status, 200);
+    const text = await r.text();
+    assert.equal(text.trim().split('\n').length, 6, 'the whole streamed body should arrive: ' + text);
+    assert.match(text.trim().split('\n').pop(), /"n":6/);
+    assert.ok(!/uncaught|TimeoutError/.test(srv.log()), 'no uncaught timeout errors in the server log: ' + srv.log());
+  } finally {
+    try { upstream && upstream.close(); } catch {}
+    await srv.stop();
+  }
+});
+
 test('fork and regenerate rewrite chat events and transcripts', async () => {
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdc-web-home-'));
   const projectDir = path.join(fakeHome, 'proj');

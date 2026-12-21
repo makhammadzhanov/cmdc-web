@@ -508,7 +508,19 @@ async function proxyToHost(host, restPath, req, res, url) {
   const target = host.url.replace(/\/+$/, '') + restPath + (url.search || '');
   const headers = { 'X-Auth-Token': host.token || '' };
   if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
-  const init = { method: req.method, headers, signal: AbortSignal.timeout(15 * 60 * 1000) };
+  // Abort upstream only while waiting for headers or when the browser disconnects.
+  // A long-lived AbortSignal.timeout used to fire mid-stream and surface as an
+  // uncaught DOMException TimeoutError in the console.
+  const ac = new AbortController();
+  let timedOut = false;
+  const headerTimeoutMs = (() => {
+    const n = Number(process.env.CMDC_PROXY_HEADER_TIMEOUT_MS);
+    return Number.isFinite(n) && n >= 100 ? n : 15000;
+  })();
+  const timer = setTimeout(() => { timedOut = true; try { ac.abort(); } catch {} }, headerTimeoutMs);
+  const onClose = () => { if (!res.writableEnded) { try { ac.abort(); } catch {} } };
+  res.on('close', onClose);
+  const init = { method: req.method, headers, signal: ac.signal };
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     init.body = req;
     init.duplex = 'half';
@@ -517,13 +529,21 @@ async function proxyToHost(host, restPath, req, res, url) {
   try {
     upstream = await fetch(target, init);
   } catch (e) {
-    return json(res, 502, { error: 'server “' + host.name + '” is unreachable: ' + (e.message || String(e)) });
+    clearTimeout(timer);
+    res.off('close', onClose);
+    if (res.writableEnded || res.destroyed) return;
+    const msg = timedOut ? 'timed out after ' + Math.round(headerTimeoutMs / 1000) + 's' : (e.message || String(e));
+    return json(res, 502, { error: 'server "' + host.name + '" is unreachable: ' + msg });
   }
+  clearTimeout(timer);
   const hdrs = { 'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' };
   res.writeHead(upstream.status, hdrs);
-  if (!upstream.body) { res.end(); return; }
+  if (!upstream.body) { res.end(); res.off('close', onClose); return; }
   try {
-    Readable.fromWeb(upstream.body).pipe(res);
+    const body = Readable.fromWeb(upstream.body);
+    body.on('error', () => { try { res.end(); } catch {} });
+    res.on('finish', () => res.off('close', onClose));
+    body.pipe(res);
   } catch (e) {
     try { res.end(); } catch {}
   }
@@ -2606,7 +2626,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 process.on('uncaughtException', (e) => { console.error('uncaught:', e); });
-process.on('unhandledRejection', (e) => { console.error('unhandled:', e); });
+process.on('unhandledRejection', (e) => {
+  // A timed-out/aborted upstream fetch can reject after the handler already returned.
+  if (e && e.name === 'TimeoutError') return;
+  console.error('unhandled:', e);
+});
 
 function lanAddresses() {
   const out = [];
