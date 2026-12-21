@@ -73,8 +73,27 @@ if (tasteIdx >= 0) {
 
 let buf = '';
 let modelSettlingLeft = Number(process.env.STUB_MODEL_SETTLING || 0);
+let streamSession = null;
 function send(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
+}
+function notify(method, params) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+}
+// STUB_STREAM_THINK_MS > 0 emits thinking chunks while a prompt is in flight,
+// so the UI test can check that open thinking blocks keep their scroll position.
+function streamThinking(ms) {
+  if (!(ms > 0) || !streamSession) return;
+  const lines = [];
+  for (let i = 0; i < 80; i++) lines.push('thought line ' + i + ' ' + 'x'.repeat(40));
+  let sent = 0;
+  const step = Math.max(60, Math.floor(ms / 40));
+  const timer = setInterval(() => {
+    if (sent >= 40) { clearInterval(timer); return; }
+    const chunk = lines.slice(sent * 2, sent * 2 + 2).join('\n') + '\n';
+    sent++;
+    notify('session/update', { sessionId: streamSession, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: chunk } } });
+  }, step);
 }
 process.stdin.setEncoding('utf8');
 process.stdin.on('end', () => process.exit(0));
@@ -102,6 +121,8 @@ process.stdin.on('data', (chunk) => {
     }
     else if (m === 'session/prompt') {
       const d = Number(process.env.STUB_PROMPT_DELAY_MS || 0);
+      streamSession = msg.params && msg.params.sessionId;
+      streamThinking(Number(process.env.STUB_STREAM_THINK_MS || 0));
       if (d > 0) setTimeout(() => send(msg.id, { stopReason: 'end_turn' }), d);
       else send(msg.id, { stopReason: 'end_turn' });
     }

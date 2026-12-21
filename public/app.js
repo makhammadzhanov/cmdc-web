@@ -852,6 +852,28 @@ function messageHtml(m, i) {
   return renderAssistant(m, i);
 }
 
+function captureInnerScroll(root) {
+  const els = [...root.querySelectorAll('*')];
+  const saved = [];
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    if (el.scrollTop <= 0) continue;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    saved.push({ i, top: el.scrollTop, atBottom });
+  }
+  return saved;
+}
+function restoreInnerScroll(root, saved) {
+  if (!saved.length) return;
+  const els = [...root.querySelectorAll('*')];
+  for (const s of saved) {
+    const el = els[s.i];
+    if (!el) continue;
+    // Streaming text keeps growing: if the reader was at the bottom, follow it.
+    el.scrollTop = s.atBottom ? el.scrollHeight : s.top;
+  }
+}
+
 function render() {
   renderScheduled = false;
   const box = $('#messages');
@@ -914,8 +936,12 @@ function render() {
         tpl.innerHTML = html;
         const fresh = tpl.firstElementChild;
         if (fresh) {
+          // Replacing innerHTML resets the scroll position of every scrollable child
+          // (open thinking bodies, tool output, diffs). Keep it where the user left it.
+          const innerScroll = captureInnerScroll(rec.el);
           rec.el.className = fresh.className;
           rec.el.innerHTML = fresh.innerHTML;
+          restoreInnerScroll(rec.el, innerScroll);
         }
         rec.html = html;
       }

@@ -444,3 +444,55 @@ test('UI queue: messages queue while running, edit and send now', { skip: !chrom
     await server.stop();
   }
 });
+
+test('UI stream: open thinking block keeps its scroll while the reply streams', { skip: !chromePath && 'Chrome/Chromium not found' }, async () => {
+  const server = await startServer({ env: { STUB_PROMPT_DELAY_MS: '6000', STUB_STREAM_THINK_MS: '5000' } });
+  const profile = path.join(server.base, 'chrome-think-profile');
+  let proc, ws;
+  try {
+    const projectDir = path.join(server.base, 'think-project');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const pj = await api(server, '/api/projects', { method: 'POST', body: JSON.stringify({ path: projectDir, name: 'Think Project' }) });
+    const chat = (await api(server, '/api/chats', { method: 'POST', body: JSON.stringify({ projectId: pj.json.project.id, name: 'Think Chat', model: 'acme/stub-model' }) })).json.chat;
+    const launched = await launchChromeWithCdp(chromePath, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1280,860'], profile);
+    proc = launched.proc;
+    ws = new WebSocket(launched.wsUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    let id = 0; const pending = new Map();
+    ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result); } };
+    const send = (method, params = {}) => new Promise((resolve, reject) => { const i = ++id; pending.set(i, { resolve, reject }); ws.send(JSON.stringify({ id: i, method, params })); });
+    const evaluate = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result?.value; };
+    await send('Runtime.enable'); await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('cmdc_web_token', ${JSON.stringify(server.token)});localStorage.setItem('cmdc_lang','en');}catch{}` });
+    await send('Page.navigate', { url: server.url + '/' });
+    await delay(3200);
+    await evaluate(`document.querySelector('#chatList .chat-item[data-id="${chat.id}"]').click()`);
+    await delay(1000);
+    await evaluate(`(() => { const i = document.querySelector('#input'); i.value = 'stream thinking'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#sendBtn').click(); })()`);
+    let sawSummary = false;
+    for (let i = 0; i < 40 && !sawSummary; i++) {
+      await delay(250);
+      sawSummary = await evaluate(`!!document.querySelector('#messages .blk.think summary')`);
+    }
+    assert.equal(sawSummary, true, 'thinking block should appear while streaming');
+    await evaluate(`document.querySelector('#messages .blk.think summary').click()`);
+    await delay(250);
+    let opened = 0;
+    for (let i = 0; i < 40 && !opened; i++) {
+      opened = await evaluate(`(() => { const b = document.querySelector('#messages .blk.think .think-body'); if (!b || b.scrollHeight < b.clientHeight + 160) return 0; b.scrollTop = 40; return b.scrollTop; })()`);
+      if (!opened) await delay(200);
+    }
+    assert.ok(opened > 0, 'thinking block should become scrollable while streaming');
+    const before = opened;
+    await delay(2200);
+    const after = await evaluate(`({ top: document.querySelector('#messages .blk.think .think-body')?.scrollTop ?? -1, len: document.querySelector('#messages .blk.think .think-body')?.textContent.length || 0, open: !!document.querySelector('#messages .blk.think details[open]') })`);
+    assert.equal(after.open, true, 'thinking block stays open while streaming');
+    assert.ok(after.len > 0, 'thinking text should be streaming in');
+    assert.equal(after.top, before, 'scroll position inside the open thinking block should not jump while new text arrives');
+  } finally {
+    try { ws && ws.close(); } catch {}
+    try { proc && proc.kill(); } catch {}
+    await delay(300);
+    await server.stop();
+  }
+});
