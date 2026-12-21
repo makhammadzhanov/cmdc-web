@@ -5,6 +5,13 @@ All notable changes to `cmdc-web` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] - 2026-12-21
+
+### Fixed
+- An open thinking block no longer jumps to the top while its text keeps streaming; the scroll position is kept on every re-render.
+- Command output is shown as plain text: ANSI color sequences and Windows PowerShell CLIXML stderr are stripped.
+- The host proxy only times out while waiting for headers, so long streaming responses are not aborted and no uncaught `TimeoutError` is logged.
+
 ## [1.9.0] - 2026-12-18
 
 ### Added
@@ -157,6 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Taste editor, server settings, session import, TUI → web transcript sync.
 - Multi-host hub, light/dark themes, responsive PWA, RU/EN interface.
 
+[1.9.1]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/makhammadzhanov/cmdc-web/compare/v1.8.0...v1.8.1
